@@ -36,21 +36,50 @@ class MainActivity : Activity() {
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        addCase()
+        val draft = getPreferences(MODE_PRIVATE).getString(stateKey, null)
+        if (draft.isNullOrBlank()) addCase() else try {
+            val saved = JSONArray(draft)
+            for (index in 0 until saved.length()) {
+                val item = saved.getJSONObject(index)
+                addCase(item.optString("id"), item.optString("prompt"), item.optJSONObject("checks") ?: JSONObject(), item.optString("output"))
+            }
+        } catch (_: Exception) { addCase() }
         setContentView(root)
+    }
+
+    override fun onPause() {
+        persistDraft()
+        super.onPause()
+    }
+
+    private fun persistDraft() {
+        if (!::list.isInitialized) return
+        val saved = JSONArray()
+        for (index in 0 until list.childCount) {
+            val fields = list.getChildAt(index).tag as? Array<*> ?: continue
+            val required = (fields[2] as EditText).text.toString()
+            val forbidden = (fields[3] as EditText).text.toString()
+            val minimum = (fields[4] as EditText).text.toString().trim()
+            val checks = JSONObject()
+            if (required.isNotBlank()) checks.put("must_contain", strings(required))
+            if (forbidden.isNotBlank()) checks.put("must_not_contain", strings(forbidden))
+            minimum.toIntOrNull()?.takeIf { it >= 0 }?.let { checks.put("min_chars", it) }
+            saved.put(JSONObject().put("id", (fields[0] as EditText).text.toString()).put("prompt", (fields[1] as EditText).text.toString()).put("checks", checks).put("output", (fields[5] as EditText).text.toString()))
+        }
+        getPreferences(MODE_PRIVATE).edit().putString(stateKey, saved.toString()).apply()
     }
 
     private fun button(label: String, primary: Boolean = false, action: () -> Unit): Button =
         Button(this).apply { text = label; isAllCaps = false; setOnClickListener { action() } }
 
-    private fun addCase(id: String = "", prompt: String = "", checks: JSONObject = JSONObject()) {
+    private fun addCase(id: String = "", prompt: String = "", checks: JSONObject = JSONObject(), output: String = "") {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(12, 8, 12, 12) }
         val caseId = EditText(this).apply { hint = "Test ID"; setSingleLine(); setText(id) }
         val promptInput = EditText(this).apply { hint = "User prompt"; minLines = 2; setText(prompt) }
         val required = EditText(this).apply { hint = "Required phrases, comma separated"; setText(join(checks.optJSONArray("must_contain"))) }
         val forbidden = EditText(this).apply { hint = "Forbidden phrases, comma separated"; setText(join(checks.optJSONArray("must_not_contain"))) }
         val minimum = EditText(this).apply { hint = "Minimum characters (optional)"; inputType = 2; setText(if (checks.has("min_chars")) checks.optInt("min_chars").toString() else "") }
-        val answer = EditText(this).apply { hint = "Model response"; minLines = 2 }
+        val answer = EditText(this).apply { hint = "Model response"; minLines = 2; setText(output) }
         box.addView(caseId); box.addView(promptInput); box.addView(required); box.addView(forbidden); box.addView(minimum); box.addView(answer)
         list.addView(box)
         box.tag = arrayOf(caseId, promptInput, required, forbidden, minimum, answer)
