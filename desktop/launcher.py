@@ -39,6 +39,12 @@ def server_is_ready(url: str) -> bool:
         return False
 
 
+def write_smoke_log(message: str) -> None:
+    log_path = os.environ.get("PROMPTBENCH_SMOKE_LOG")
+    if log_path:
+        Path(log_path).write_text(message, encoding="utf-8")
+
+
 def stop_server(process: subprocess.Popen[bytes]) -> None:
     if process.poll() is not None:
         return
@@ -93,8 +99,8 @@ def main() -> int:
             stop_server(server_process)
             if server_process.stdout is not None:
                 output, _ = server_process.communicate()
-                if output:
-                    print(output.decode(errors="replace"), file=sys.stderr)
+                detail = output.decode(errors="replace") if output else ""
+                write_smoke_log(f"Server child exit code: {server_process.returncode}\\n{detail}")
 
     import tkinter as tk
     from tkinter import ttk
