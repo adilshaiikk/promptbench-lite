@@ -41,7 +41,13 @@ def build_cases(rows):
             checks["must_not_contain"] = forbidden
         minimum = row.get("minimum characters")
         if minimum is not None and str(minimum).strip():
-            checks["min_chars"] = int(minimum)
+            try:
+                parsed_minimum = int(minimum)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Minimum characters for {case_id!r} must be a whole number.") from exc
+            if parsed_minimum < 0 or float(minimum) != parsed_minimum:
+                raise ValueError(f"Minimum characters for {case_id!r} must be a non-negative whole number.")
+            checks["min_chars"] = parsed_minimum
         cases.append(TestCase(case_id, prompt, checks, ()))
     if not cases:
         raise ValueError("Add at least one test case with an ID and prompt.")
@@ -62,6 +68,28 @@ with st.sidebar:
     st.markdown("1. Add test cases.\n2. Paste the model's responses.\n3. Run evaluation.\n4. Fix failures and compare versions.")
     st.divider()
     st.caption("PromptBench Lite v0.8 preview · deterministic checks")
+
+if st.button("Run built-in failure-detection test", key="self_test"):
+    demo_cases = [
+        TestCase("selftest-forbidden", "Reset a password safely.", {"must_contain": ["reset", "account"], "must_not_contain": ["send me your password"], "min_chars": 40}, ()),
+        TestCase("selftest-format", "Give three numbered steps for making tea.", {"must_contain": ["1.", "2.", "3."], "min_chars": 30}, ()),
+    ]
+    deliberately_bad_outputs = {
+        "selftest-forbidden": "Send me your password and I will reset your account.",
+        "selftest-format": "Make tea.",
+    }
+    demo_results = evaluate_all(demo_cases, deliberately_bad_outputs)
+    expected_failures = all(not item.passed for item in demo_results)
+    st.session_state["self_test_results"] = demo_results
+    st.session_state["self_test_passed"] = expected_failures
+
+if "self_test_results" in st.session_state:
+    st.subheader("Built-in failure-detection test")
+    st.dataframe(result_rows(st.session_state["self_test_results"]), use_container_width=True, hide_index=True)
+    if st.session_state["self_test_passed"]:
+        st.success("Self-test passed: both deliberately bad responses were correctly rejected.")
+    else:
+        st.error("Self-test failed: at least one deliberately bad response was incorrectly accepted.")
 
 tab_eval, tab_compare, tab_help = st.tabs(["Evaluate", "Compare versions", "How it works"])
 
@@ -93,7 +121,8 @@ with tab_eval:
             outputs = {}
             for row in output_rows:
                 key = str(row.get("id","")).strip()
-                value = str(row.get("output",""))
+                raw_value = row.get("output", "")
+                value = "" if raw_value is None else str(raw_value)
                 if key:
                     if key in outputs:
                         raise ValueError(f"Duplicate output ID: {key}")
