@@ -1,4 +1,4 @@
-"""Native desktop shell for the existing local Streamlit application."""
+"""Lightweight native launcher for the local PromptBench Lite web app."""
 from __future__ import annotations
 
 import socket
@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 import urllib.request
+import webbrowser
 from pathlib import Path
 
 from streamlit.web import bootstrap
@@ -24,19 +25,25 @@ def app_root() -> Path:
 
 
 def main() -> int:
-    from PySide6.QtCore import QTimer, QUrl
-    from PySide6.QtWidgets import QApplication, QLabel, QMainWindow
-    from PySide6.QtWebEngineWidgets import QWebEngineView
+    import tkinter as tk
+    from tkinter import ttk
 
     root = app_root()
     port = find_port()
-    app = QApplication(sys.argv)
-    window = QMainWindow()
-    window.setWindowTitle("PromptBench Lite")
-    window.resize(1380, 900)
-    view = QWebEngineView()
-    status = QLabel("Starting PromptBench Lite…")
-    window.setCentralWidget(view)
+    url = f"http://127.0.0.1:{port}"
+    window = tk.Tk()
+    window.title("PromptBench Lite")
+    window.geometry("440x190")
+    window.minsize(400, 170)
+
+    frame = ttk.Frame(window, padding=24)
+    frame.pack(fill="both", expand=True)
+    ttk.Label(frame, text="PromptBench Lite", font=("TkDefaultFont", 16, "bold")).pack(anchor="w")
+    status = ttk.Label(frame, text="Starting your local workspace…", wraplength=390)
+    status.pack(anchor="w", pady=(12, 16))
+    open_button = ttk.Button(frame, text="Open PromptBench Lite", command=lambda: webbrowser.open(url))
+    open_button.pack(anchor="w")
+    open_button.state(["disabled"])
 
     options = {
         "server.address": "127.0.0.1",
@@ -54,26 +61,29 @@ def main() -> int:
 
     threading.Thread(target=run_streamlit, name="promptbench-streamlit", daemon=True).start()
     started_at = time.monotonic()
+    browser_opened = False
 
     def check_ready() -> None:
+        nonlocal browser_opened
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/_stcore/health", timeout=0.5) as response:
+            with urllib.request.urlopen(f"{url}/_stcore/health", timeout=0.5) as response:
                 if response.status == 200:
-                    view.setUrl(QUrl(f"http://127.0.0.1:{port}"))
-                    timer.stop()
+                    status.config(text="Your local workspace is ready.")
+                    open_button.state(["!disabled"])
+                    if not browser_opened:
+                        browser_opened = True
+                        webbrowser.open(url)
                     return
         except OSError:
             pass
-        if time.monotonic() - started_at > 45:
-            timer.stop()
-            status.setText("The local app did not start. Close and try again.")
-            window.setCentralWidget(status)
+        if time.monotonic() - started_at > 60:
+            status.config(text="PromptBench Lite did not start. Close this window and try again.")
+            return
+        window.after(250, check_ready)
 
-    timer = QTimer(window)
-    timer.timeout.connect(check_ready)
-    timer.start(250)
-    window.show()
-    return app.exec()
+    window.after(250, check_ready)
+    window.mainloop()
+    return 0
 
 
 if __name__ == "__main__":
