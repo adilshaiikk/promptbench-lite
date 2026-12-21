@@ -51,7 +51,7 @@ The judge is another model call and incurs API charges. Use a separate, trusted 
 Each dimension is scored from 0.0 to 1.0. The overall score is the mean of correctness, relevance, and completeness; groundedness is included when a reference is provided. Scores below 0.7 are counted in the report as below threshold. This is a configurable heuristic, not a calibrated benchmark.
 
 ## Limitations
-Requests are sequential. Retries, concurrency, streaming, automated rate-limit handling, and cost estimation are not implemented. Model identifiers and provider pricing/availability can change; check provider documentation before running paid evaluations. Semantic judging is probabilistic and sensitive to rubric and reference quality.
+Requests are sequential. Bounded retries are supported for transient network errors, HTTP 429, and selected 5xx responses; permanent 4xx errors are not retried. Retry delays honor a valid Retry-After header and are capped at 30 seconds. Concurrency, streaming, and cost estimation are not implemented. Model identifiers and provider pricing/availability can change; check provider documentation before running paid evaluations. Semantic judging is probabilistic and sensitive to rubric and reference quality.
 
 ## Development
 ```bash
