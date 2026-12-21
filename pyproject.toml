@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "promptbench-lite"
-version = "0.3.0"
-description = "A lightweight, provider-agnostic toolkit for repeatable prompt evaluation."
+version = "0.4.0"
+description = "A lightweight toolkit for repeatable prompt evaluation across LLM providers."
 readme = "README.md"
 requires-python = ">=3.10"
 license = {file = "LICENSE"}
