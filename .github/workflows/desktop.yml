@@ -30,8 +30,11 @@ jobs:
         shell: pwsh
         run: |
           $env:PROMPTBENCH_SMOKE_TEST = "1"
+          $env:PROMPTBENCH_SMOKE_LOG = Join-Path $env:RUNNER_TEMP "promptbench-smoke.log"
           & "dist/PromptBenchLite/PromptBenchLite.exe"
-          if ($LASTEXITCODE -ne 0) { throw "Packaged Windows app failed startup smoke test" }
+          $exitCode = $LASTEXITCODE
+          if (Test-Path $env:PROMPTBENCH_SMOKE_LOG) { Get-Content $env:PROMPTBENCH_SMOKE_LOG }
+          if ($exitCode -ne 0) { throw "Packaged Windows app failed startup smoke test" }
       - name: Check Windows bundle size
         shell: pwsh
         run: |
@@ -57,9 +60,14 @@ jobs:
       - name: Run desktop launcher checks
         run: python -m pytest tests/test_desktop_launcher.py -q
       - name: Build macOS bundle
-        run: pyinstaller --noconfirm --clean --windowed --name PromptBenchLite --collect-all streamlit --collect-all PySide6.QtWebEngineCore --collect-all PySide6.QtWebEngineWidgets --add-data "web_app.py:." --add-data "src:src" desktop/launcher.py
+        run: pyinstaller --noconfirm --clean --windowed --name PromptBenchLite --collect-all streamlit --add-data "web_app.py:." --add-data "src:src" desktop/launcher.py
       - name: Smoke test packaged macOS app
-        run: PROMPTBENCH_SMOKE_TEST=1 ./dist/PromptBenchLite.app/Contents/MacOS/PromptBenchLite
+        run: |
+          export PROMPTBENCH_SMOKE_TEST=1
+          export PROMPTBENCH_SMOKE_LOG="$RUNNER_TEMP/promptbench-smoke.log"
+          ./dist/PromptBenchLite.app/Contents/MacOS/PromptBenchLite || result=$?
+          if [ -f "$PROMPTBENCH_SMOKE_LOG" ]; then cat "$PROMPTBENCH_SMOKE_LOG"; fi
+          exit "${result:-0}"
       - name: Check macOS bundle size
         run: |
           bytes=$(du -sk dist/PromptBenchLite.app | cut -f1)
