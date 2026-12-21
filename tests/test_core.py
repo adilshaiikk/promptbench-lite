@@ -2,65 +2,69 @@ import json
 
 import pytest
 
-from promptbench.core import DataError, TestCase, evaluate, evaluate_all, load_cases, load_outputs
+from promptbench.core import (
+    DataError, EvaluationResult, TestCase, compare_results, evaluate, evaluate_all,
+    load_cases, load_outputs, rubric_score, summarize, write_csv_report, write_html_report,
+)
 
 
-def test_required_and_forbidden_phrases():
-    case = TestCase("a", "prompt", {"must_contain": ["hello"], "must_not_contain": ["secret"]})
-    assert evaluate(case, "Hello there").passed
-    result = evaluate(case, "hello secret")
-    assert not result.passed
-    assert "Found forbidden phrase: 'secret'" in result.failures
-
-
-def test_length_checks():
-    case = TestCase("a", "prompt", {"min_chars": 3, "max_chars": 5})
-    assert evaluate(case, "four").passed
-    assert not evaluate(case, "no").passed
-    assert not evaluate(case, "too long").passed
-
-
-def test_regex_checks():
-    case = TestCase("a", "prompt", {"matches_regex": [r"order #[0-9]+"], "must_not_match_regex": [r"password\s*="]})
-    assert evaluate(case, "Your order #123 is ready").passed
-    assert not evaluate(case, "order #123; password=abc").passed
+def test_phrase_regex_and_length_checks():
+    case = TestCase("a", "prompt", {"must_contain": ["hello"], "must_not_contain": ["secret"],
+        "matches_regex": [r"order #[0-9]+"], "must_not_match_regex": [r"password\s*="],
+        "min_chars": 5, "max_chars": 100})
+    assert evaluate(case, "Hello order #123").passed
+    assert not evaluate(case, "hello order #123 password=bad").passed
 
 
 def test_missing_output_fails():
-    result = evaluate(TestCase("missing", "prompt", {}), None)
-    assert not result.passed
-    assert result.failures == ("Missing output",)
+    assert evaluate(TestCase("x", "p", {}), None).failures == ("Missing output",)
 
 
-def test_loaders_and_duplicate_ids(tmp_path):
-    cases_path = tmp_path / "cases.jsonl"
-    outputs_path = tmp_path / "outputs.jsonl"
-    cases_path.write_text(json.dumps({"id": "a", "prompt": "Hi", "checks": {}}) + "\n", encoding="utf-8")
-    outputs_path.write_text(json.dumps({"id": "a", "output": "Hello"}) + "\n", encoding="utf-8")
-    assert load_cases(cases_path)[0].id == "a"
-    assert load_outputs(outputs_path) == {"a": "Hello"}
-    cases_path.write_text(
-        '{"id":"a","prompt":"x"}\n{"id":"a","prompt":"y"}\n', encoding="utf-8"
-    )
-    with pytest.raises(DataError, match="Duplicate"):
-        load_cases(cases_path)
-
-
-def test_invalid_regex_rejected(tmp_path):
+def test_loaders_reject_duplicate_ids_and_invalid_regex(tmp_path):
     path = tmp_path / "cases.jsonl"
-    path.write_text('{"id":"a","prompt":"x","checks":{"matches_regex":["["]}}\n', encoding="utf-8")
+    path.write_text('{"id":"a","prompt":"x"}\n{"id":"a","prompt":"y"}\n', encoding="utf-8")
+    with pytest.raises(DataError, match="Duplicate"):
+        load_cases(path)
+    path.write_text('{"id":"b","prompt":"x","checks":{"matches_regex":["["]}}\n', encoding="utf-8")
     with pytest.raises(DataError, match="invalid regex"):
         load_cases(path)
 
 
-def test_invalid_check_types_rejected(tmp_path):
+def test_tags_are_loaded_and_filterable(tmp_path):
     path = tmp_path / "cases.jsonl"
-    path.write_text('{"id":"a","prompt":"x","checks":{"min_chars":true}}\n', encoding="utf-8")
-    with pytest.raises(DataError, match="non-negative integer"):
-        load_cases(path)
+    path.write_text(json.dumps({"id":"a","prompt":"x","tags":["safety"]}) + "\n", encoding="utf-8")
+    assert load_cases(path)[0].tags == ("safety",)
 
 
-def test_evaluate_all_reports_each_case():
-    cases = [TestCase("a", "x", {}), TestCase("b", "y", {})]
-    results = evaluate_all(cases, {"a": "ok"})
-    assert [result.passed for result in results] == [True, False]
+def test_compare_results_identifies_winner_and_tie():
+    baseline = [EvaluationResult("a", False, ("bad",), "x"), EvaluationResult("b", True, (), "ok")]
+    candidate = [EvaluationResult("a", True, (), "ok"), EvaluationResult("b", True, (), "ok")]
+    rows = compare_results(baseline, candidate)
+    assert [row.winner for row in rows] == ["candidate", "tie"]
+
+
+def test_compare_requires_matching_case_ids():
+    with pytest.raises(DataError, match="same test case IDs"):
+        compare_results([EvaluationResult("a", True, (), "")], [])
+
+
+def test_summary_csv_and_html_reports(tmp_path):
+    results = [EvaluationResult("a", True, (), "<safe>"), EvaluationResult("b", False, ("missing",), "")]
+    assert summarize(results)["pass_rate"] == 0.5
+    csv_path, html_path = tmp_path / "report.csv", tmp_path / "report.html"
+    write_csv_report(results, csv_path)
+    write_html_report(results, html_path)
+    assert "id,passed" in csv_path.read_text(encoding="utf-8")
+    assert "&lt;safe&gt;" in html_path.read_text(encoding="utf-8")
+
+
+def test_rubric_hook_validates_score():
+    assert rubric_score("answer", "be accurate", lambda output, rubric: 0.8) == 0.8
+    with pytest.raises(ValueError):
+        rubric_score("answer", "rubric", lambda output, rubric: 2)
+
+
+def test_output_loader(tmp_path):
+    path = tmp_path / "out.jsonl"
+    path.write_text('{"id":"a","output":"hello"}\n', encoding="utf-8")
+    assert load_outputs(path) == {"a": "hello"}

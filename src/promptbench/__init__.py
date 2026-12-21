@@ -1,6 +1,14 @@
-"""PromptBench Lite: repeatable, provider-agnostic prompt checks."""
+"""PromptBench Lite public API."""
 
-from .core import EvaluationResult, TestCase, evaluate, load_cases, load_outputs
+from .core import (
+    ComparisonResult, DataError, EvaluationResult, TestCase, compare_results,
+    evaluate, evaluate_all, load_cases, load_outputs, rubric_score, summarize,
+    write_csv_report, write_html_report,
+)
 
-__all__ = ["EvaluationResult", "TestCase", "evaluate", "load_cases", "load_outputs"]
-__version__ = "0.2.0"
+__all__ = [
+    "ComparisonResult", "DataError", "EvaluationResult", "TestCase",
+    "compare_results", "evaluate", "evaluate_all", "load_cases", "load_outputs",
+    "rubric_score", "summarize", "write_csv_report", "write_html_report",
+]
+__version__ = "0.3.0"

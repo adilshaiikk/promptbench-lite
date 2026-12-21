@@ -1,60 +1,65 @@
-"""Core data loading and deterministic prompt-output evaluation."""
+"""Core loading, evaluation, comparison, and report helpers."""
 
 from __future__ import annotations
 
+import csv
+import html
 import json
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 
 class DataError(ValueError):
-    """Raised when a test-case or output JSONL file is invalid."""
+    """Raised when input data is invalid."""
 
 
 @dataclass(frozen=True)
 class TestCase:
-    """A single deterministic evaluation case."""
-
     id: str
     prompt: str
     checks: dict[str, Any]
+    tags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class EvaluationResult:
-    """Evaluation outcome for one test case."""
-
     id: str
     passed: bool
     failures: tuple[str, ...]
     output: str | None
 
     def to_dict(self) -> dict[str, Any]:
-        """Return a JSON-serializable representation."""
         result = asdict(self)
         result["failures"] = list(self.failures)
         return result
 
 
+@dataclass(frozen=True)
+class ComparisonResult:
+    id: str
+    baseline_passed: bool
+    candidate_passed: bool
+    winner: str
+    baseline_failures: tuple[str, ...]
+    candidate_failures: tuple[str, ...]
+
+
 def _read_jsonl(path: str | Path) -> list[dict[str, Any]]:
-    records: list[dict[str, Any]] = []
+    records = []
     source = Path(path)
     try:
         lines = source.read_text(encoding="utf-8").splitlines()
     except OSError as exc:
         raise DataError(f"Cannot read {source}: {exc}") from exc
-
-    for line_number, raw in enumerate(lines, start=1):
+    for line_number, raw in enumerate(lines, 1):
         if not raw.strip():
             continue
         try:
             item = json.loads(raw)
         except json.JSONDecodeError as exc:
-            raise DataError(
-                f"{source}:{line_number}: invalid JSON: {exc.msg}"
-            ) from exc
+            raise DataError(f"{source}:{line_number}: invalid JSON: {exc.msg}") from exc
         if not isinstance(item, dict):
             raise DataError(f"{source}:{line_number}: each JSONL record must be an object")
         records.append(item)
@@ -68,13 +73,10 @@ def _string_list(value: Any, field: str, case_id: str) -> list[str]:
 
 
 def load_cases(path: str | Path) -> list[TestCase]:
-    """Load and validate test cases from JSONL."""
-    cases: list[TestCase] = []
-    seen: set[str] = set()
-    for index, item in enumerate(_read_jsonl(path), start=1):
-        case_id = item.get("id")
-        prompt = item.get("prompt")
-        checks = item.get("checks", {})
+    cases, seen = [], set()
+    for index, item in enumerate(_read_jsonl(path), 1):
+        case_id, prompt, checks = item.get("id"), item.get("prompt"), item.get("checks", {})
+        tags = item.get("tags", [])
         if not isinstance(case_id, str) or not case_id.strip():
             raise DataError(f"Record {index}: id must be a non-empty string")
         if case_id in seen:
@@ -83,7 +85,7 @@ def load_cases(path: str | Path) -> list[TestCase]:
             raise DataError(f"Case {case_id!r}: prompt must be a string")
         if not isinstance(checks, dict):
             raise DataError(f"Case {case_id!r}: checks must be an object")
-
+        tags = _string_list(tags, "tags", case_id)
         for field in ("must_contain", "must_not_contain", "matches_regex", "must_not_match_regex"):
             if field in checks:
                 values = _string_list(checks[field], field, case_id)
@@ -92,30 +94,23 @@ def load_cases(path: str | Path) -> list[TestCase]:
                         try:
                             re.compile(pattern)
                         except re.error as exc:
-                            raise DataError(
-                                f"Case {case_id!r}: invalid regex {pattern!r}: {exc}"
-                            ) from exc
-
+                            raise DataError(f"Case {case_id!r}: invalid regex {pattern!r}: {exc}") from exc
         for field in ("min_chars", "max_chars"):
             if field in checks:
                 value = checks[field]
                 if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                     raise DataError(f"Case {case_id!r}: {field} must be a non-negative integer")
-        if "min_chars" in checks and "max_chars" in checks:
-            if checks["min_chars"] > checks["max_chars"]:
-                raise DataError(f"Case {case_id!r}: min_chars cannot exceed max_chars")
-
+        if "min_chars" in checks and "max_chars" in checks and checks["min_chars"] > checks["max_chars"]:
+            raise DataError(f"Case {case_id!r}: min_chars cannot exceed max_chars")
         seen.add(case_id)
-        cases.append(TestCase(case_id, prompt, checks))
+        cases.append(TestCase(case_id, prompt, checks, tuple(tags)))
     return cases
 
 
 def load_outputs(path: str | Path) -> dict[str, str]:
-    """Load model outputs from JSONL records containing id and output."""
-    outputs: dict[str, str] = {}
-    for index, item in enumerate(_read_jsonl(path), start=1):
-        output_id = item.get("id")
-        output = item.get("output")
+    outputs = {}
+    for index, item in enumerate(_read_jsonl(path), 1):
+        output_id, output = item.get("id"), item.get("output")
         if not isinstance(output_id, str) or not output_id.strip():
             raise DataError(f"Output record {index}: id must be a non-empty string")
         if output_id in outputs:
@@ -127,14 +122,10 @@ def load_outputs(path: str | Path) -> dict[str, str]:
 
 
 def evaluate(case: TestCase, output: str | None) -> EvaluationResult:
-    """Run deterministic checks for one case."""
-    failures: list[str] = []
+    failures = []
     if output is None:
         return EvaluationResult(case.id, False, ("Missing output",), None)
-
-    checks = case.checks
-    lowered = output.casefold()
-
+    checks, lowered = case.checks, output.casefold()
     for phrase in checks.get("must_contain", []):
         if phrase.casefold() not in lowered:
             failures.append(f"Missing required phrase: {phrase!r}")
@@ -147,16 +138,66 @@ def evaluate(case: TestCase, output: str | None) -> EvaluationResult:
     for pattern in checks.get("must_not_match_regex", []):
         if re.search(pattern, output) is not None:
             failures.append(f"Output matched forbidden regex: {pattern!r}")
-
     length = len(output)
     if "min_chars" in checks and length < checks["min_chars"]:
         failures.append(f"Output too short: {length} characters (minimum {checks['min_chars']})")
     if "max_chars" in checks and length > checks["max_chars"]:
         failures.append(f"Output too long: {length} characters (maximum {checks['max_chars']})")
-
     return EvaluationResult(case.id, not failures, tuple(failures), output)
 
 
 def evaluate_all(cases: Iterable[TestCase], outputs: dict[str, str]) -> list[EvaluationResult]:
-    """Evaluate all cases; outputs with unknown IDs are ignored."""
     return [evaluate(case, outputs.get(case.id)) for case in cases]
+
+
+def compare_results(baseline: Iterable[EvaluationResult], candidate: Iterable[EvaluationResult]) -> list[ComparisonResult]:
+    """Compare pass/fail outcomes. Ties mean both pass or both fail."""
+    left, right = {r.id: r for r in baseline}, {r.id: r for r in candidate}
+    if left.keys() != right.keys():
+        raise DataError("Baseline and candidate must contain the same test case IDs")
+    rows = []
+    for case_id in left:
+        a, b = left[case_id], right[case_id]
+        winner = "candidate" if b.passed and not a.passed else "baseline" if a.passed and not b.passed else "tie"
+        rows.append(ComparisonResult(case_id, a.passed, b.passed, winner, a.failures, b.failures))
+    return rows
+
+
+def summarize(results: Iterable[EvaluationResult]) -> dict[str, int | float]:
+    items = list(results)
+    total = len(items)
+    passed = sum(item.passed for item in items)
+    return {"total": total, "passed": passed, "failed": total - passed,
+            "pass_rate": round(passed / total, 4) if total else 0.0}
+
+
+def write_csv_report(results: Iterable[EvaluationResult], path: str | Path) -> None:
+    with Path(path).open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["id", "passed", "failures", "output"])
+        writer.writeheader()
+        for result in results:
+            writer.writerow({"id": result.id, "passed": result.passed,
+                             "failures": " | ".join(result.failures), "output": result.output or ""})
+
+
+def write_html_report(results: Iterable[EvaluationResult], path: str | Path, title: str = "PromptBench Lite report") -> None:
+    items = list(results)
+    rows = []
+    for item in items:
+        status = "PASS" if item.passed else "FAIL"
+        failures = "<br>".join(html.escape(x) for x in item.failures) or "—"
+        rows.append(f"<tr><td>{html.escape(item.id)}</td><td class='{status.lower()}'>{status}</td><td>{failures}</td><td><pre>{html.escape(item.output or '')}</pre></td></tr>")
+    summary = summarize(items)
+    document = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{html.escape(title)}</title>
+<style>body{{font:15px system-ui,sans-serif;margin:2rem;color:#222}}table{{border-collapse:collapse;width:100%}}th,td{{border:1px solid #ddd;padding:.65rem;text-align:left;vertical-align:top}}pre{{white-space:pre-wrap;max-width:32rem}}.pass{{color:#18733b}}.fail{{color:#b42318}}</style>
+<h1>{html.escape(title)}</h1><p>{summary['passed']} / {summary['total']} passed ({summary['pass_rate']:.1%})</p>
+<table><thead><tr><th>Case</th><th>Status</th><th>Failures</th><th>Output</th></tr></thead><tbody>{''.join(rows)}</tbody></table></html>"""
+    Path(path).write_text(document, encoding="utf-8")
+
+
+def rubric_score(output: str, rubric: str, scorer: Callable[[str, str], float]) -> float:
+    """Run a user-supplied semantic scorer; no model or network is called here."""
+    score = scorer(output, rubric)
+    if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1:
+        raise ValueError("scorer must return a numeric score between 0 and 1")
+    return float(score)
