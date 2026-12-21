@@ -60,6 +60,7 @@ def start_server(root: Path, port: int, capture_output: bool = False) -> subproc
     environment = os.environ.copy()
     environment["STREAMLIT_SERVER_ADDRESS"] = "127.0.0.1"
     environment["STREAMLIT_SERVER_PORT"] = str(port)
+    environment["STREAMLIT_GLOBAL_DEVELOPMENTMODE"] = "false"
     command = [sys.executable, "--server-child"] if getattr(sys, "frozen", False) else [
         sys.executable, str(Path(__file__).resolve()), "--server-child"
     ]
