@@ -10,7 +10,6 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from streamlit.web import bootstrap
 
 
 def find_port() -> int:
@@ -60,7 +59,6 @@ def start_server(root: Path, port: int, capture_output: bool = False) -> subproc
     environment = os.environ.copy()
     environment["STREAMLIT_SERVER_ADDRESS"] = "127.0.0.1"
     environment["STREAMLIT_SERVER_PORT"] = str(port)
-    environment["STREAMLIT_GLOBAL_DEVELOPMENTMODE"] = "false"
     command = [sys.executable, "--server-child"] if getattr(sys, "frozen", False) else [
         sys.executable, str(Path(__file__).resolve()), "--server-child"
     ]
@@ -77,15 +75,19 @@ def main() -> int:
     root = app_root()
     if "--server-child" in sys.argv:
         port = int(os.environ["STREAMLIT_SERVER_PORT"])
-        options = {
-            "server.address": "127.0.0.1",
-            "server.port": port,
-            "server.headless": True,
-            "browser.gatherUsageStats": False,
-            "server.fileWatcherType": "none",
-            "global.developmentMode": False,
-        }
-        bootstrap.run(str(root / "web_app.py"), False, [], options)
+        from streamlit.web.cli import main as streamlit_main
+
+        sys.argv = [
+            "streamlit",
+            "run",
+            str(root / "web_app.py"),
+            "--server.address=127.0.0.1",
+            f"--server.port={port}",
+            "--server.headless=true",
+            "--browser.gatherUsageStats=false",
+            "--server.fileWatcherType=none",
+        ]
+        streamlit_main()
         return 0
 
     port = find_port()
