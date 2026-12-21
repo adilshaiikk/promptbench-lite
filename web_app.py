@@ -9,6 +9,7 @@ import streamlit as st
 
 from promptbench.core import TestCase, evaluate_all, compare_results, summarize
 from promptbench.providers import ProviderError, generate_outputs
+from promptbench.workspace import WorkspaceStore
 
 st.set_page_config(page_title="PromptBench Lite", page_icon="🧪", layout="wide")
 
@@ -22,6 +23,13 @@ st.markdown("""
 
 st.title("PromptBench Lite")
 st.caption("Test prompts. Compare outputs. Make changes with evidence.")
+
+try:
+    workspace_store = WorkspaceStore()
+    workspace_store_error = None
+except (OSError, RuntimeError) as exc:
+    workspace_store = None
+    workspace_store_error = str(exc)
 st.info("Manual evaluation stays in this app session. Live generation sends prompts to the provider you select; review its privacy and billing terms before use.")
 
 def split_phrases(value: str) -> list[str]:
@@ -69,6 +77,39 @@ with st.sidebar:
     st.subheader("Quick guide")
     st.markdown("1. Add test cases.\n2. Paste the model's responses.\n3. Run evaluation.\n4. Fix failures and compare versions.")
     st.divider()
+    st.subheader("Project workspace")
+    if workspace_store is None:
+        st.error(f"Workspace storage unavailable: {workspace_store_error}")
+    else:
+        with st.form("create_workspace_form", clear_on_submit=True):
+            new_workspace_name = st.text_input("New project name", max_chars=80)
+            create_workspace_clicked = st.form_submit_button("Create project")
+        if create_workspace_clicked:
+            try:
+                created = workspace_store.create_workspace(new_workspace_name)
+                st.session_state["selected_workspace_id"] = created["id"]
+                st.success(f"Created {created['name']}.")
+                st.rerun()
+            except ValueError as exc:
+                st.error(str(exc))
+        available_workspaces = workspace_store.list_workspaces()
+        if available_workspaces:
+            workspace_labels = {item["id"]: item["name"] for item in available_workspaces}
+            workspace_ids = list(workspace_labels)
+            current_id = st.session_state.get("selected_workspace_id")
+            if current_id not in workspace_ids:
+                current_id = workspace_ids[0]
+            selected_workspace_id = st.selectbox("Active project", workspace_ids, index=workspace_ids.index(current_id), format_func=lambda item: workspace_labels[item], key="active_workspace_picker")
+            st.session_state["selected_workspace_id"] = selected_workspace_id
+            if st.button("Load saved test cases", key="load_workspace_cases"):
+                saved_cases = workspace_store.load_cases(selected_workspace_id)
+                if saved_cases:
+                    st.session_state["case_editor"] = [{"id": item.id, "prompt": item.prompt, "required phrases": ", ".join(item.checks.get("must_contain", [])), "forbidden phrases": ", ".join(item.checks.get("must_not_contain", [])), "minimum characters": item.checks.get("min_chars")} for item in saved_cases]
+                    st.rerun()
+                else:
+                    st.info("This project has no saved test cases yet.")
+        else:
+            st.caption("Create a project to save test cases and evaluation history.")
     st.caption("Web app preview · live generation · package release remains v0.7.0")
 
 if st.button("Run built-in failure-detection test", key="self_test"):
@@ -108,6 +149,20 @@ with tab_eval:
                        "required phrases":st.column_config.TextColumn("Required phrases"),
                        "forbidden phrases":st.column_config.TextColumn("Forbidden phrases"),
                        "minimum characters":st.column_config.NumberColumn("Minimum characters",min_value=0,step=1)})
+    active_workspace_id = st.session_state.get("selected_workspace_id")
+    if workspace_store is not None and active_workspace_id:
+        if st.button("Save test cases to project", key="save_workspace_cases"):
+            try:
+                saved_count = workspace_store.save_cases(active_workspace_id, build_cases(case_rows))
+                st.success(f"Saved {saved_count} test cases to the project.")
+            except ValueError as exc:
+                st.error(str(exc))
+        with st.expander("Saved evaluation history"):
+            history = workspace_store.list_runs(active_workspace_id)
+            if history:
+                st.dataframe([{"Run": item["run_name"], "Date": item["created_at"], "Pass rate": f'{item["summary"].get("pass_rate", 0):.0%}', "Passed": item["summary"].get("passed", 0), "Failed": item["summary"].get("failed", 0)} for item in history], use_container_width=True, hide_index=True)
+            else:
+                st.caption("No saved runs yet. Run an evaluation and save it below.")
     st.subheader("Paste model responses")
     st.caption("The response ID must match the corresponding test ID.")
     default_outputs = [
@@ -155,6 +210,14 @@ with tab_eval:
         writer.writeheader()
         writer.writerows(result_rows(st.session_state["last_results"]))
         st.download_button("Download CSV report", csv_buffer.getvalue(), "promptbench-report.csv", "text/csv")
+
+        if workspace_store is not None and st.session_state.get("selected_workspace_id"):
+            if st.button("Save this evaluation to project history", key="save_eval_run"):
+                try:
+                    saved_run = workspace_store.save_run(st.session_state["selected_workspace_id"], "Manual evaluation", st.session_state["last_results"], summary)
+                    st.success(f"Saved evaluation run {saved_run['id'][:8]}.")
+                except ValueError as exc:
+                    st.error(str(exc))
 
 with tab_generate:
     st.subheader("Generate and evaluate with a live model")
