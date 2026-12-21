@@ -157,7 +157,7 @@ Clone the repository to get the web app file, then run it from the repository ro
 streamlit run web_app.py
 ```
 
-The web interface currently supports required/forbidden phrase checks, minimum response length, evaluation summaries, and JSON/CSV exports. It also includes a **Run built-in failure-detection test** button that checks whether deliberately bad sample responses are rejected. Semantic judging and live provider generation remain available through the CLI. A passing deterministic check is not proof of factual correctness or safety.
+The web interface supports required/forbidden phrase checks, minimum response length, evaluation summaries, and JSON/CSV exports. It includes a **Run built-in failure-detection test** button and a **Live generation** tab for OpenAI, Anthropic, and Gemini. Enter a provider API key for the current session, select a model, and generate/evaluate outputs against the test set. Prompts are sent to the selected provider and may incur charges; do not submit confidential data. Keys are used temporarily for the request and are not written to reports or repository files. Semantic judging remains available through the CLI. A passing deterministic check is not proof of factual correctness or safety.
 
 ### Deploy a public demo
 
