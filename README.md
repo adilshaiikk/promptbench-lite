@@ -166,3 +166,8 @@ A Render Blueprint is included at `render.yaml`. To deploy it, connect the GitHu
 You can alternatively use [Streamlit Community Cloud](https://share.streamlit.io/): sign in with GitHub, create an app from this repository, select branch `main` and entrypoint `web_app.py`, then deploy.
 
 The deployed app includes project workspaces, saved test cases, evaluation history, manual deterministic evaluation, and a Live generation tab. SQLite data is stored at `.promptbench/workspace.sqlite3` by default; set `PROMPTBENCH_DB_PATH` to change the location. **Important:** Render's free service uses an ephemeral filesystem, so workspace data can be lost when the service is redeployed or restarted. Use a durable mounted disk or managed database before relying on it for important records. Live generation requires the user to provide a provider API key in the app and may incur charges. Do not enter confidential customer data into a public deployment. For private use, run the app locally or configure durable storage.
+
+
+## Windows and macOS desktop preview
+
+A desktop launcher is being developed on the `feature/desktop-app` branch. It starts the local app and opens it in the system browser. CI artifacts contain a portable Windows folder with `PromptBenchLite.exe` and a macOS `PromptBenchLite.app` bundle; they are not signed installers. The desktop workflow builds and checks both platform packages, but they still need real-machine installation and launch testing before public release. See [desktop packaging notes](desktop/README.md).
