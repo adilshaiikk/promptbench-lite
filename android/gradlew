@@ -1,3 +1,14 @@
 #!/bin/sh
+set -eu
 APP_HOME=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-exec gradle -p "$APP_HOME" "$@"
+VERSION=8.9
+CACHE="${GRADLE_USER_HOME:-$HOME/.gradle}/wrapper/dists/gradle-$VERSION-bin/promptbench"
+mkdir -p "$CACHE"
+ZIP="$CACHE/gradle-$VERSION-bin.zip"
+if [ ! -x "$CACHE/gradle-$VERSION/bin/gradle" ]; then
+  if [ ! -f "$ZIP" ]; then
+    curl -fsSL "https://services.gradle.org/distributions/gradle-$VERSION-bin.zip" -o "$ZIP"
+  fi
+  unzip -q -o "$ZIP" -d "$CACHE"
+fi
+exec "$CACHE/gradle-$VERSION/bin/gradle" -p "$APP_HOME" "$@"
