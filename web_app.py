@@ -15,14 +15,46 @@ st.set_page_config(page_title="PromptBench Lite", page_icon="🧪", layout="wide
 
 st.markdown("""
 <style>
-.block-container {max-width: 1180px; padding-top: 2.2rem;}
-[data-testid="stMetric"] {background: #f5f6f8; padding: 16px; border-radius: 12px;}
-.small-muted {color: #667085; font-size: .9rem;}
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+:root { --ink:#172033; --muted:#667085; --line:#e7eaf1; --accent:#6657e8; --accent2:#8b7cf6; }
+html, body, [class*="css"] { font-family:'DM Sans',sans-serif; color:var(--ink); }
+.stApp { background:linear-gradient(180deg,#f7f8fc 0%,#f4f6fb 38%,#f8f9fc 100%); }
+.block-container {max-width:1440px; padding:2.1rem 2.8rem 4rem; }
+[data-testid="stHeader"] {background:transparent;}
+[data-testid="stSidebar"] {background:#11182a; border-right:1px solid #202a40;}
+[data-testid="stSidebar"] * {color:#e9edf7 !important;}
+[data-testid="stSidebar"] [data-testid="stTextInput"] input {background:#202a40;border:1px solid #35415b;color:#fff;}
+[data-testid="stSidebar"] [data-testid="stButton"] button {background:#6657e8;border:0;color:white;}
+.hero {background:linear-gradient(115deg,#171f35 0%,#28345b 58%,#5144a9 100%); border-radius:22px; padding:30px 34px; margin:0 0 24px; color:white; box-shadow:0 16px 40px rgba(31,42,77,.16); position:relative; overflow:hidden;}
+.hero:after {content:'';position:absolute;width:270px;height:270px;border:1px solid rgba(255,255,255,.13);border-radius:50%;right:-65px;top:-120px;box-shadow:0 0 0 28px rgba(255,255,255,.035),0 0 0 58px rgba(255,255,255,.025);}
+.hero-kicker {font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#b9b4ff;font-weight:700;margin-bottom:10px;}
+.hero h1 {font-family:'Space Grotesk',sans-serif;font-size:34px;line-height:1.1;color:white;margin:0 0 9px;font-weight:700;}
+.hero p {font-size:14px;color:#d3d8e8;margin:0;max-width:620px;}
+.hero-pill {display:inline-block;margin-top:19px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.09);border-radius:99px;padding:6px 11px;font-size:11px;color:#f3f2ff;}
+h2,h3 {font-family:'Space Grotesk',sans-serif;color:#1c2540 !important;letter-spacing:-.35px;}
+[data-testid="stTabs"] [role="tablist"] {gap:8px;border-bottom:1px solid var(--line);padding-bottom:8px;}
+[data-testid="stTabs"] button[role="tab"] {border:1px solid transparent;border-radius:10px;padding:10px 16px;color:#5e6880;font-weight:600;background:transparent;}
+[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {background:#eceaff;color:#4e40c5;border-color:#dedaff;}
+[data-testid="stMetric"] {background:white;border:1px solid var(--line);padding:17px 19px;border-radius:15px;box-shadow:0 3px 12px rgba(30,42,75,.035);}
+[data-testid="stMetricLabel"] {color:#69748b;font-weight:600;}
+[data-testid="stMetricValue"] {font-family:'Space Grotesk',sans-serif;color:#202a45;}
+[data-testid="stDataFrame"],[data-testid="stDataEditor"] {border:1px solid var(--line);border-radius:13px;overflow:hidden;background:white;}
+[data-testid="stTextInput"] input,[data-testid="stNumberInput"] input,[data-testid="stSelectbox"] > div,[data-testid="stTextArea"] textarea {border-radius:10px;}
+[data-testid="stButton"] button,[data-testid="stDownloadButton"] button {border-radius:10px;font-weight:700;min-height:42px;border:1px solid #dfe3ed;}
+[data-testid="stButton"] button[kind="primary"] {background:linear-gradient(100deg,#6657e8,#8172f4);border:0;color:white;box-shadow:0 5px 13px rgba(102,87,232,.2);}
+[data-testid="stButton"] button:hover,[data-testid="stDownloadButton"] button:hover {border-color:#8172f4;color:#4d40bd;}
+[data-testid="stAlert"] {border-radius:12px;}
+hr {border-color:var(--line);}
+div[data-testid="stExpander"] {border:1px solid var(--line);border-radius:12px;background:white;}
+@media(max-width:800px){.block-container{padding:1rem 1rem 3rem}.hero{padding:24px}.hero h1{font-size:28px;}}
 </style>
+<div class="hero">
+  <div class="hero-kicker">Prompt evaluation workspace</div>
+  <h1>PromptBench Lite</h1>
+  <p>Test model responses against clear criteria. Compare prompt versions. Keep the results that matter.</p>
+  <span class="hero-pill">EVALUATE &nbsp;·&nbsp; COMPARE &nbsp;·&nbsp; IMPROVE</span>
+</div>
 """, unsafe_allow_html=True)
-
-st.title("PromptBench Lite")
-st.caption("Test prompts. Compare outputs. Make changes with evidence.")
 
 try:
     workspace_store = WorkspaceStore()
