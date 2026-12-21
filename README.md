@@ -140,3 +140,21 @@ GitHub Actions tests Python 3.10–3.13 and validates package artifacts.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Web interface (preview)
+
+PromptBench Lite includes an optional Streamlit interface for interactive deterministic evaluation and baseline/candidate comparison. It runs locally and does not send entered test data to a model provider.
+
+Install the web extra:
+
+```bash
+python -m pip install --upgrade "promptbench-lite[web]"
+```
+
+Clone the repository to get the web app file, then run it from the repository root:
+
+```bash
+streamlit run web_app.py
+```
+
+The web interface currently supports required/forbidden phrase checks, minimum response length, evaluation summaries, and JSON/CSV exports. Semantic judging and live provider generation remain available through the CLI. A passing deterministic check is not proof of factual correctness or safety.
