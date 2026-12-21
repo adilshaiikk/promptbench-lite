@@ -69,7 +69,7 @@ with st.sidebar:
     st.subheader("Quick guide")
     st.markdown("1. Add test cases.\n2. Paste the model's responses.\n3. Run evaluation.\n4. Fix failures and compare versions.")
     st.divider()
-    st.caption("PromptBench Lite v0.8 preview · deterministic checks")
+    st.caption("Web app preview · live generation · package release remains v0.7.0")
 
 if st.button("Run built-in failure-detection test", key="self_test"):
     demo_cases = [
