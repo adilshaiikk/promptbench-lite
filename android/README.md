@@ -6,4 +6,8 @@ Native Kotlin companion app for offline deterministic prompt evaluation. It supp
 
 Open this `android/` directory in Android Studio (recent version with Android Gradle Plugin 8.7 support), let Gradle sync, then run the `app` configuration on an Android 8.0+ device or emulator. Android SDK 35 is used for compilation.
 
-The app is an early companion implementation. It does not yet sync workspaces or call hosted model providers.
+A debug APK is built by the Android GitHub Actions workflow for changes under `feature/android-*`. Download it from the workflow run's artifacts as `promptbench-lite-android-debug`. Debug APKs are for testing; they are not signed release builds.
+
+## Current scope
+
+The Android app is an alpha companion. It evaluates manually entered responses offline, imports cases as JSONL with `id`, `prompt`, and optional `checks`, and exports a JSON summary. It does not yet sync projects with the web app, persist a project database, call hosted model providers, or support every Python evaluator check (such as regex and maximum length).
