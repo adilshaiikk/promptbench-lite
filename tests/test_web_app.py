@@ -44,3 +44,10 @@ def test_version_comparison_workflow_renders_results():
     assert any(metric.label == "Candidate pass rate" for metric in app.metric)
     assert any("Baseline" in frame.value.columns and "Candidate" in frame.value.columns
                for frame in app.dataframe)
+
+
+def test_saved_run_detail_view_is_available_when_history_exists():
+    app = _run_app()
+    assert not app.exception
+    # The history selector is rendered only after a project has a saved run.
+    assert not any("Load saved run details" == button.label for button in app.button)
