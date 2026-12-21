@@ -8,9 +8,6 @@ import time
 import urllib.request
 from pathlib import Path
 
-from PySide6.QtCore import QTimer, QUrl
-from PySide6.QtWidgets import QApplication, QLabel, QMainWindow
-from PySide6.QtWebEngineWidgets import QWebEngineView
 from streamlit.web import bootstrap
 
 
@@ -27,6 +24,10 @@ def app_root() -> Path:
 
 
 def main() -> int:
+    from PySide6.QtCore import QTimer, QUrl
+    from PySide6.QtWidgets import QApplication, QLabel, QMainWindow
+    from PySide6.QtWebEngineWidgets import QWebEngineView
+
     root = app_root()
     port = find_port()
     app = QApplication(sys.argv)
