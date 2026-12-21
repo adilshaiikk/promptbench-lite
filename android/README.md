@@ -6,7 +6,7 @@ Native Kotlin companion app for offline deterministic prompt evaluation. It supp
 
 Open this `android/` directory in Android Studio (recent version with Android Gradle Plugin 8.7 support), let Gradle sync, then run the `app` configuration on an Android 8.0+ device or emulator. Android SDK 35 is used for compilation.
 
-A debug APK is built by the Android GitHub Actions workflow for changes under `feature/android-*`. Download it from the workflow run's artifacts as `promptbench-lite-android-debug`. Debug APKs are for testing; they are not signed release builds.
+The Android GitHub Actions workflow runs evaluator unit tests and builds a debug APK plus an unsigned release AAB for changes under `feature/android-*`. Download it from the workflow run's artifacts as `promptbench-lite-android-debug`. Debug APKs are for testing; they are not signed release builds.
 
 ## Current scope
 
