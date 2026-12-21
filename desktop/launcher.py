@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import os
 import socket
+import subprocess
 import sys
-import threading
 import time
 import urllib.request
 import webbrowser
@@ -33,34 +33,58 @@ def server_is_ready(url: str) -> bool:
         return False
 
 
+def stop_server(process: subprocess.Popen[bytes]) -> None:
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
+
+
+def start_server(root: Path, port: int) -> subprocess.Popen[bytes]:
+    environment = os.environ.copy()
+    environment["STREAMLIT_SERVER_ADDRESS"] = "127.0.0.1"
+    environment["STREAMLIT_SERVER_PORT"] = str(port)
+    command = [sys.executable, "--server-child"] if getattr(sys, "frozen", False) else [
+        sys.executable, str(Path(__file__).resolve()), "--server-child"
+    ]
+    return subprocess.Popen(command, cwd=root, env=environment)
+
+
 def main() -> int:
     root = app_root()
+    if "--server-child" in sys.argv:
+        port = int(os.environ["STREAMLIT_SERVER_PORT"])
+        options = {
+            "server.address": "127.0.0.1",
+            "server.port": port,
+            "server.headless": True,
+            "browser.gatherUsageStats": False,
+            "server.fileWatcherType": "none",
+        }
+        bootstrap.run(str(root / "web_app.py"), False, [], options)
+        return 0
+
     port = find_port()
     url = f"http://127.0.0.1:{port}"
-    options = {
-        "server.address": "127.0.0.1",
-        "server.port": port,
-        "server.headless": True,
-        "browser.gatherUsageStats": False,
-        "server.fileWatcherType": "none",
-    }
-
-    def run_streamlit() -> None:
-        try:
-            bootstrap.run(str(root / "web_app.py"), False, [], options)
-        except Exception as exc:
-            print(f"PromptBench Lite server failed: {exc}", file=sys.stderr)
-
-    threading.Thread(target=run_streamlit, name="promptbench-streamlit", daemon=True).start()
+    server_process = start_server(root, port)
 
     if os.environ.get("PROMPTBENCH_SMOKE_TEST") == "1":
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline:
-            if server_is_ready(url):
-                return 0
-            time.sleep(0.25)
-        print("PromptBench Lite server did not become ready.", file=sys.stderr)
-        return 1
+        try:
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                if server_process.poll() is not None:
+                    return server_process.returncode or 1
+                if server_is_ready(url):
+                    return 0
+                time.sleep(0.25)
+            print("PromptBench Lite server did not become ready.", file=sys.stderr)
+            return 1
+        finally:
+            stop_server(server_process)
 
     import tkinter as tk
     from tkinter import ttk
@@ -82,8 +106,17 @@ def main() -> int:
     started_at = time.monotonic()
     browser_opened = False
 
+    def close() -> None:
+        stop_server(server_process)
+        window.destroy()
+
+    window.protocol("WM_DELETE_WINDOW", close)
+
     def check_ready() -> None:
         nonlocal browser_opened
+        if server_process.poll() is not None:
+            status.config(text="PromptBench Lite stopped unexpectedly. Close this window and try again.")
+            return
         if server_is_ready(url):
             status.config(text="Your local workspace is ready.")
             open_button.state(["!disabled"])
