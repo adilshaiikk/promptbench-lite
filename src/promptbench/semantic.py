@@ -106,7 +106,8 @@ def evaluate_semantically(
                                           "Missing model output.", ("missing_output",)))
             continue
         judge_case = TestCase(case.id, _judge_prompt(case, output, rubric, references.get(case.id)), {})
-        generated = generator([judge_case], provider, model, temperature=temperature, timeout=timeout,\n                             max_attempts=max_attempts, retry_backoff=retry_backoff)
+        generated = generator([judge_case], provider, model, temperature=temperature, timeout=timeout,
+                             max_attempts=max_attempts, retry_backoff=retry_backoff)
         if len(generated) != 1:
             raise DataError(f"Judge returned an unexpected number of responses for case {case.id!r}")
         data = _parse_judgement(generated[0].output)
