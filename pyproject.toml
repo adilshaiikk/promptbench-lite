@@ -28,6 +28,7 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0", "build>=1.2", "twine>=5.0"]
+web = ["streamlit>=1.36"]
 
 [project.urls]
 Homepage = "https://github.com/adilshaiikk/promptbench-lite"
