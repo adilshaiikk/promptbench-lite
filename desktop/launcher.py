@@ -83,6 +83,7 @@ def main() -> int:
             str(root / "web_app.py"),
             "--server.address=127.0.0.1",
             f"--server.port={port}",
+            "--global.developmentMode=false",
             "--server.headless=true",
             "--browser.gatherUsageStats=false",
             "--server.fileWatcherType=none",
