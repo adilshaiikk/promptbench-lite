@@ -23,7 +23,7 @@ def build_parser():
     judge.add_argument("--provider",choices=["openai","anthropic","gemini"],required=True); judge.add_argument("--model",required=True)
     judge.add_argument("--references",type=Path,help="JSONL records with id and reference fields for groundedness checks")
     judge.add_argument("--rubric",default="Answer accurately, follow the prompt, and do not invent facts.")
-    judge.add_argument("--report",type=Path); judge.add_argument("--temperature",type=float,default=0.0); judge.add_argument("--timeout",type=float,default=60.0)
+    judge.add_argument("--report",type=Path); judge.add_argument("--temperature",type=float,default=0.0); judge.add_argument("--timeout",type=float,default=60.0); judge.add_argument("--max-attempts",type=int,default=3); judge.add_argument("--retry-backoff",type=float,default=1.0)
     return parser
 
 def main(argv:list[str]|None=None)->int:
@@ -36,7 +36,7 @@ def main(argv:list[str]|None=None)->int:
             print(json.dumps({"generated":len(records),"provider":args.provider,"model":args.model,"outputs":str(args.outputs),"metrics":str(args.metrics) if args.metrics else None},indent=2)); return 0
         if args.command=="judge":
             refs=load_references(args.references) if args.references else {}
-            results=evaluate_semantically(cases,load_outputs(args.outputs),args.provider,args.model,args.rubric,refs,args.temperature,args.timeout)
+            results=evaluate_semantically(cases,load_outputs(args.outputs),args.provider,args.model,args.rubric,refs,args.temperature,args.timeout,args.max_attempts,args.retry_backoff)
             report={"summary":summarize_semantic(results),"results":[r.to_dict() for r in results],
                     "groundedness_checked":bool(refs),"judge_provider":args.provider,"judge_model":args.model}
             rendered=json.dumps(report,indent=2,ensure_ascii=False)
