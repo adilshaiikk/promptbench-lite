@@ -63,10 +63,16 @@ def start_server(root: Path, port: int, capture_output: bool = False) -> subproc
     command = [sys.executable, "--server-child"] if getattr(sys, "frozen", False) else [
         sys.executable, str(Path(__file__).resolve()), "--server-child"
     ]
-    return subprocess.Popen(command, cwd=root, env=environment, stdout=subprocess.PIPE if capture_output else None, stderr=subprocess.STDOUT if capture_output else None)
+    try:
+        return subprocess.Popen(command, cwd=root, env=environment, stdout=subprocess.PIPE if capture_output else None, stderr=subprocess.STDOUT if capture_output else None)
+    except Exception as exc:
+        write_smoke_log(f"Could not launch server child {command!r}: {exc!r}")
+        raise
 
 
 def main() -> int:
+    if os.environ.get("PROMPTBENCH_SMOKE_TEST") == "1":
+        write_smoke_log(f"Launcher entered main. Executable: {sys.executable}; args: {sys.argv!r}")
     root = app_root()
     if "--server-child" in sys.argv:
         port = int(os.environ["STREAMLIT_SERVER_PORT"])
