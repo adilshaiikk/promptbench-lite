@@ -26,6 +26,19 @@ jobs:
       - name: Build debug APK and release bundle
         working-directory: android
         run: sh gradlew testDebugUnitTest assembleDebug bundleRelease
+      - name: Install and launch on Android 16 emulator
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            adb install android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -W -n dev.promptbench.lite/.MainActivity
+            sleep 3
+            adb shell dumpsys activity activities | grep -Fq 'dev.promptbench.lite/.MainActivity'
       - name: Upload debug APK and unsigned release bundle
         uses: actions/upload-artifact@v4
         with:
