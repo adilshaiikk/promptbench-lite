@@ -50,14 +50,14 @@ def stop_server(process: subprocess.Popen[bytes]) -> None:
         process.wait(timeout=5)
 
 
-def start_server(root: Path, port: int) -> subprocess.Popen[bytes]:
+def start_server(root: Path, port: int, capture_output: bool = False) -> subprocess.Popen[bytes]:
     environment = os.environ.copy()
     environment["STREAMLIT_SERVER_ADDRESS"] = "127.0.0.1"
     environment["STREAMLIT_SERVER_PORT"] = str(port)
     command = [sys.executable, "--server-child"] if getattr(sys, "frozen", False) else [
         sys.executable, str(Path(__file__).resolve()), "--server-child"
     ]
-    return subprocess.Popen(command, cwd=root, env=environment)
+    return subprocess.Popen(command, cwd=root, env=environment, stdout=subprocess.PIPE if capture_output else None, stderr=subprocess.STDOUT if capture_output else None)
 
 
 def main() -> int:
@@ -91,6 +91,10 @@ def main() -> int:
             return 1
         finally:
             stop_server(server_process)
+            if server_process.stdout is not None:
+                output, _ = server_process.communicate()
+                if output:
+                    print(output.decode(errors="replace"), file=sys.stderr)
 
     import tkinter as tk
     from tkinter import ttk
