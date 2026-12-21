@@ -4,6 +4,8 @@ import android.app.Activity
 import android.os.Bundle
 import android.content.Intent
 import android.graphics.Typeface
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.widget.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,16 +24,16 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 30, 24, 20) }
-        root.addView(TextView(this).apply { text = "PromptBench Lite"; textSize = 26f; setTypeface(null, Typeface.BOLD) })
-        root.addView(TextView(this).apply { text = "Offline prompt evaluation"; textSize = 15f; setPadding(0, 4, 0, 18) })
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(28), dp(24), dp(20)); setBackgroundColor(Color.rgb(247, 247, 251)) }
+        root.addView(TextView(this).apply { text = "PromptBench Lite"; textSize = 25f; setTextColor(Color.rgb(27, 29, 43)); setTypeface(null, Typeface.BOLD) })
+        root.addView(TextView(this).apply { text = "Offline prompt evaluation"; textSize = 14f; setTextColor(Color.rgb(104, 107, 124)); setPadding(0, dp(5), 0, dp(18)) })
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(button("Import JSONL") { choose(importCode, "*/*", Intent.ACTION_OPEN_DOCUMENT) })
-        actions.addView(button("Export report") { exportReport() })
+        actions.addView(button("Import JSONL") { choose(importCode, "*/*", Intent.ACTION_OPEN_DOCUMENT) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+        actions.addView(button("Export report") { exportReport() }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(actions)
         root.addView(button("Add test case") { addCase() })
         root.addView(button("Run evaluation", true) { evaluate() })
-        resultView = TextView(this).apply { textSize = 14f; setPadding(0, 14, 0, 8) }
+        resultView = TextView(this).apply { textSize = 14f; setTextColor(Color.rgb(48, 47, 76)); setPadding(dp(14), dp(12), dp(14), dp(12)); setBackgroundResource(R.drawable.result_surface) }
         root.addView(resultView)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
@@ -70,10 +72,18 @@ class MainActivity : Activity() {
     }
 
     private fun button(label: String, primary: Boolean = false, action: () -> Unit): Button =
-        Button(this).apply { text = label; isAllCaps = false; setOnClickListener { action() } }
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            setTextColor(if (primary) Color.WHITE else Color.rgb(53, 49, 102))
+            backgroundTintList = ColorStateList.valueOf(if (primary) Color.rgb(101, 88, 200) else Color.rgb(235, 233, 250))
+            setOnClickListener { action() }
+        }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun addCase(id: String = "", prompt: String = "", checks: JSONObject = JSONObject(), output: String = "") {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(12, 8, 12, 12) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), dp(14)); setBackgroundResource(R.drawable.card_surface) }
         val caseId = EditText(this).apply { hint = "Test ID"; setSingleLine(); setText(id) }
         val promptInput = EditText(this).apply { hint = "User prompt"; minLines = 2; setText(prompt) }
         val required = EditText(this).apply { hint = "Required phrases, comma separated"; setText(join(checks.optJSONArray("must_contain"))) }
