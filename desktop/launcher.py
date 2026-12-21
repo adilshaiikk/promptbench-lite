@@ -21,7 +21,13 @@ def find_port() -> int:
 
 def app_root() -> Path:
     if getattr(sys, "frozen", False):
-        return Path(sys._MEIPASS)
+        bundle_root = Path(sys._MEIPASS)
+        if (bundle_root / "web_app.py").is_file():
+            return bundle_root
+        mac_resources = Path(sys.executable).resolve().parents[1] / "Resources"
+        if (mac_resources / "web_app.py").is_file():
+            return mac_resources
+        raise FileNotFoundError("Bundled web_app.py was not found.")
     return Path(__file__).resolve().parents[1]
 
 
