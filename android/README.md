@@ -11,3 +11,10 @@ A debug APK is built by the Android GitHub Actions workflow for changes under `f
 ## Current scope
 
 The Android app is an alpha companion. It evaluates manually entered responses offline, imports cases as JSONL with `id`, `prompt`, and optional `checks`, and exports a JSON summary. It does not yet sync projects with the web app, persist a project database, call hosted model providers, or support every Python evaluator check (such as regex and maximum length).
+
+
+## Google Play preparation
+
+A draft [privacy policy](../PRIVACY.md) describes the current offline behavior. The app stores the active draft locally in private app preferences; clearing app storage or uninstalling removes it. The app currently has no network permission and does not send data to a service. Complete Play Console Data safety and content declarations from the final release build and verify them against the manifest and dependencies before submission.
+
+The CI release bundle is unsigned unless all four signing environment variables are configured. Do not upload the unsigned CI bundle to Play. Configure a protected upload keystore and verify the signed AAB, application ID, version code, target API, and Play Console pre-launch report before public release. A physical device and Play Console review are still required.
