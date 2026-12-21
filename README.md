@@ -161,11 +161,8 @@ The web interface supports required/forbidden phrase checks, minimum response le
 
 ### Deploy a public demo
 
-The repository includes a root-level `web_app.py` and `requirements.txt` for Streamlit Community Cloud.
+A Render Blueprint is included at `render.yaml`. To deploy it, connect the GitHub repository to Render and create a new Blueprint Instance; Render will read the service configuration from that file. The service installs `requirements.txt`, runs the Streamlit app, and uses Streamlit's health endpoint. The free instance may sleep when idle and cold starts can take time.
 
-1. Sign in to [Streamlit Community Cloud](https://share.streamlit.io/) with GitHub.
-2. Create an app from this repository.
-3. Select branch `main` and entrypoint `web_app.py`.
-4. Deploy the app.
+You can alternatively use [Streamlit Community Cloud](https://share.streamlit.io/): sign in with GitHub, create an app from this repository, select branch `main` and entrypoint `web_app.py`, then deploy.
 
 The deployed app includes manual deterministic evaluation and a Live generation tab. Live generation requires the user to provide a provider API key in the app and may incur charges. Do not enter confidential customer data into a public deployment. For private use, run the app locally instead. A public deployment is not created automatically by GitHub; configure it in Streamlit Community Cloud.
