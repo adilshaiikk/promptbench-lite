@@ -1,17 +1,17 @@
 """Native desktop shell for the existing local Streamlit application."""
 from __future__ import annotations
 
-import os
 import socket
-import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
-from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtWidgets import QApplication, QLabel, QMainWindow
 from PySide6.QtWebEngineWidgets import QWebEngineView
+from streamlit.web import bootstrap
 
 
 def find_port() -> int:
@@ -34,36 +34,44 @@ def main() -> int:
     window.setWindowTitle("PromptBench Lite")
     window.resize(1380, 900)
     view = QWebEngineView()
-    view.setUrl(QUrl("about:blank"))
+    status = QLabel("Starting PromptBench Lite…")
     window.setCentralWidget(view)
 
-    command = [
-        sys.executable, "-m", "streamlit", "run", str(root / "web_app.py"),
-        "--server.address", "127.0.0.1", "--server.port", str(port),
-        "--server.headless", "true", "--browser.gatherUsageStats", "false",
-    ]
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(root / "src") + os.pathsep + env.get("PYTHONPATH", "")
-    process = subprocess.Popen(command, cwd=str(root), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    options = {
+        "server.address": "127.0.0.1",
+        "server.port": port,
+        "server.headless": True,
+        "browser.gatherUsageStats": False,
+        "server.fileWatcherType": "none",
+    }
 
-    def poll(tries: int = 80) -> bool:
-        url = f"http://127.0.0.1:{port}/_stcore/health"
-        for _ in range(tries):
-            if process.poll() is not None:
-                return False
-            try:
-                with urllib.request.urlopen(url, timeout=1) as response:
-                    if response.status == 200:
-                        view.setUrl(QUrl(f"http://127.0.0.1:{port}"))
-                        return True
-            except OSError:
-                time.sleep(0.25)
-        return False
+    def run_streamlit() -> None:
+        try:
+            bootstrap.run(str(root / "web_app.py"), False, [], options)
+        except Exception as exc:
+            print(f"PromptBench Lite server failed: {exc}", file=sys.stderr)
 
+    threading.Thread(target=run_streamlit, name="promptbench-streamlit", daemon=True).start()
+    started_at = time.monotonic()
+
+    def check_ready() -> None:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/_stcore/health", timeout=0.5) as response:
+                if response.status == 200:
+                    view.setUrl(QUrl(f"http://127.0.0.1:{port}"))
+                    timer.stop()
+                    return
+        except OSError:
+            pass
+        if time.monotonic() - started_at > 45:
+            timer.stop()
+            status.setText("The local app did not start. Close and try again.")
+            window.setCentralWidget(status)
+
+    timer = QTimer(window)
+    timer.timeout.connect(check_ready)
+    timer.start(250)
     window.show()
-    if not poll():
-        QMessageBox.critical(window, "PromptBench Lite", "The local app did not start. Please try again.")
-    window.destroyed.connect(lambda: process.terminate() if process.poll() is None else None)
     return app.exec()
 
 
