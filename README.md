@@ -143,7 +143,7 @@ MIT. See [LICENSE](LICENSE).
 
 ## Web interface (preview)
 
-PromptBench Lite includes an optional Streamlit interface for interactive deterministic evaluation and baseline/candidate comparison. It runs locally and does not send entered test data to a model provider.
+PromptBench Lite includes an optional Streamlit interface for interactive deterministic evaluation, live generation through OpenAI, Anthropic, or Gemini, and baseline/candidate comparison. Manual evaluation stays in the app session; live generation sends prompts to the selected provider.
 
 Install the web extra:
 
@@ -168,4 +168,4 @@ The repository includes a root-level `web_app.py` and `requirements.txt` for Str
 3. Select branch `main` and entrypoint `web_app.py`.
 4. Deploy the app.
 
-The public demo currently evaluates manually supplied outputs using deterministic checks. Do not enter confidential customer data into a public deployment. For private use, run the app locally instead.
+The deployed app includes manual deterministic evaluation and a Live generation tab. Live generation requires the user to provide a provider API key in the app and may incur charges. Do not enter confidential customer data into a public deployment. For private use, run the app locally instead. A public deployment is not created automatically by GitHub; configure it in Streamlit Community Cloud.
