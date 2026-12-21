@@ -17,7 +17,7 @@ def build_parser():
     generate=commands.add_parser("generate",help="call a model and save outputs for evaluation")
     generate.add_argument("cases",type=Path); generate.add_argument("outputs",type=Path)
     generate.add_argument("--provider",choices=["openai","anthropic","gemini"],required=True); generate.add_argument("--model",required=True)
-    generate.add_argument("--metrics",type=Path); generate.add_argument("--temperature",type=float,default=0.0); generate.add_argument("--timeout",type=float,default=60.0)
+    generate.add_argument("--metrics",type=Path); generate.add_argument("--temperature",type=float,default=0.0); generate.add_argument("--timeout",type=float,default=60.0); generate.add_argument("--max-attempts",type=int,default=3,help="maximum attempts per request (1-10)"); generate.add_argument("--retry-backoff",type=float,default=1.0,help="base retry delay in seconds")
     judge=commands.add_parser("judge",help="score outputs semantically using a judge model")
     judge.add_argument("cases",type=Path); judge.add_argument("outputs",type=Path)
     judge.add_argument("--provider",choices=["openai","anthropic","gemini"],required=True); judge.add_argument("--model",required=True)
@@ -31,7 +31,7 @@ def main(argv:list[str]|None=None)->int:
     try:
         cases=load_cases(args.cases)
         if args.command=="generate":
-            records=generate_outputs(cases,args.provider,args.model,args.temperature,args.timeout)
+            records=generate_outputs(cases,args.provider,args.model,args.temperature,args.timeout,args.max_attempts,args.retry_backoff)
             write_generation_files(records,str(args.outputs),str(args.metrics) if args.metrics else None)
             print(json.dumps({"generated":len(records),"provider":args.provider,"model":args.model,"outputs":str(args.outputs),"metrics":str(args.metrics) if args.metrics else None},indent=2)); return 0
         if args.command=="judge":
