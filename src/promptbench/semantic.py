@@ -92,6 +92,8 @@ def evaluate_semantically(
     references: dict[str, str] | None = None,
     temperature: float = 0.0,
     timeout: float = 60.0,
+    max_attempts: int = 3,
+    retry_backoff: float = 1.0,
     generator: Callable[..., Any] = generate_outputs,
 ) -> list[SemanticResult]:
     """Use a selected model as a judge; reference material enables groundedness checks."""
@@ -104,7 +106,7 @@ def evaluate_semantically(
                                           "Missing model output.", ("missing_output",)))
             continue
         judge_case = TestCase(case.id, _judge_prompt(case, output, rubric, references.get(case.id)), {})
-        generated = generator([judge_case], provider, model, temperature=temperature, timeout=timeout)
+        generated = generator([judge_case], provider, model, temperature=temperature, timeout=timeout,\n                             max_attempts=max_attempts, retry_backoff=retry_backoff)
         if len(generated) != 1:
             raise DataError(f"Judge returned an unexpected number of responses for case {case.id!r}")
         data = _parse_judgement(generated[0].output)
