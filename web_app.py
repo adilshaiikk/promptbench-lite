@@ -197,6 +197,15 @@ with tab_eval:
             history = workspace_store.list_runs(active_workspace_id)
             if history:
                 st.dataframe([{"Run": item["run_name"], "Date": item["created_at"], "Pass rate": f'{item["summary"].get("pass_rate", 0):.0%}', "Passed": item["summary"].get("passed", 0), "Failed": item["summary"].get("failed", 0)} for item in history], use_container_width=True, hide_index=True)
+                history_labels = {item["id"]: f'{item["run_name"]} · {item["created_at"][:19]} · {item["summary"].get("pass_rate", 0):.0%}' for item in history}
+                selected_run_id = st.selectbox("Inspect saved run", list(history_labels), format_func=lambda run_id: history_labels[run_id], key="saved_run_picker")
+                if st.button("Load saved run details", key="load_saved_run"):
+                    st.session_state["inspected_saved_run"] = workspace_store.get_run(selected_run_id)
+                inspected = st.session_state.get("inspected_saved_run")
+                if inspected and inspected.get("workspace_id") == active_workspace_id:
+                    st.caption(f'Run details · {inspected["run_name"]} · {inspected["created_at"]}')
+                    st.metric("Saved run pass rate", f'{inspected["summary"].get("pass_rate", 0):.0%}')
+                    st.dataframe(inspected["results"], use_container_width=True, hide_index=True)
             else:
                 st.caption("No saved runs yet. Run an evaluation and save it below.")
     st.subheader("Paste model responses")
