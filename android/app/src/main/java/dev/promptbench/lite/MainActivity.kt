@@ -25,6 +25,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(28), dp(24), dp(20)); setBackgroundColor(Color.rgb(247, 247, 251)) }
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            view.setPadding(dp(24), dp(28) + insets.systemWindowInsetTop, dp(24), dp(20) + insets.systemWindowInsetBottom)
+            insets
+        }
         root.addView(TextView(this).apply { text = "PromptBench Lite"; textSize = 25f; setTextColor(Color.rgb(27, 29, 43)); setTypeface(null, Typeface.BOLD) })
         root.addView(TextView(this).apply { text = "Offline prompt evaluation"; textSize = 14f; setTextColor(Color.rgb(104, 107, 124)); setPadding(0, dp(5), 0, dp(18)) })
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
