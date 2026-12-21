@@ -26,6 +26,12 @@ jobs:
         run: python -m pytest tests/test_desktop_launcher.py -q
       - name: Build Windows bundle
         run: pyinstaller --noconfirm --clean --windowed --name PromptBenchLite --collect-all streamlit --add-data "web_app.py;." --add-data "src;src" desktop/launcher.py
+      - name: Smoke test packaged Windows app
+        shell: pwsh
+        run: |
+          $env:PROMPTBENCH_SMOKE_TEST = "1"
+          & "dist/PromptBenchLite/PromptBenchLite.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Windows app failed startup smoke test" }
       - name: Check Windows bundle size
         shell: pwsh
         run: |
@@ -52,6 +58,8 @@ jobs:
         run: python -m pytest tests/test_desktop_launcher.py -q
       - name: Build macOS bundle
         run: pyinstaller --noconfirm --clean --windowed --name PromptBenchLite --collect-all streamlit --collect-all PySide6.QtWebEngineCore --collect-all PySide6.QtWebEngineWidgets --add-data "web_app.py:." --add-data "src:src" desktop/launcher.py
+      - name: Smoke test packaged macOS app
+        run: PROMPTBENCH_SMOKE_TEST=1 ./dist/PromptBenchLite.app/Contents/MacOS/PromptBenchLite
       - name: Check macOS bundle size
         run: |
           bytes=$(du -sk dist/PromptBenchLite.app | cut -f1)
