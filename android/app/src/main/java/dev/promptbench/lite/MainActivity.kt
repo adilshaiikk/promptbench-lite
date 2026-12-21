@@ -4,7 +4,6 @@ import android.app.Activity
 import android.os.Bundle
 import android.content.Intent
 import android.graphics.Typeface
-import android.view.ViewGroup
 import android.widget.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,6 +18,7 @@ class MainActivity : Activity() {
     private lateinit var list: LinearLayout
     private val importCode = 10
     private val exportCode = 11
+    private val stateKey = "promptbench_cases"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
