@@ -25,7 +25,7 @@ jobs:
       - name: Run desktop launcher checks
         run: python -m pytest tests/test_desktop_launcher.py -q
       - name: Build Windows bundle
-        run: pyinstaller --noconfirm --clean --windowed --name PromptBenchLite --collect-all streamlit --collect-all PySide6 --add-data "web_app.py;." --add-data "src;src" desktop/launcher.py
+        run: pyinstaller --noconfirm --clean --windowed --name PromptBenchLite --collect-all streamlit --collect-all PySide6.QtWebEngineCore --collect-all PySide6.QtWebEngineWidgets --add-data "web_app.py;." --add-data "src;src" desktop/launcher.py
       - uses: actions/upload-artifact@v4
         with:
           name: promptbench-lite-desktop-windows
@@ -45,7 +45,7 @@ jobs:
       - name: Run desktop launcher checks
         run: python -m pytest tests/test_desktop_launcher.py -q
       - name: Build macOS bundle
-        run: pyinstaller --noconfirm --clean --windowed --name PromptBenchLite --collect-all streamlit --collect-all PySide6 --add-data "web_app.py:." --add-data "src:src" desktop/launcher.py
+        run: pyinstaller --noconfirm --clean --windowed --name PromptBenchLite --collect-all streamlit --collect-all PySide6.QtWebEngineCore --collect-all PySide6.QtWebEngineWidgets --add-data "web_app.py:." --add-data "src:src" desktop/launcher.py
       - uses: actions/upload-artifact@v4
         with:
           name: promptbench-lite-desktop-macos
