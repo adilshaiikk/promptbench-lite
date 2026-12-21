@@ -4,6 +4,7 @@ import argparse,json,sys
 from pathlib import Path
 from .core import DataError,compare_results,evaluate_all,load_cases,load_outputs,summarize,write_csv_report,write_html_report
 from .providers import ProviderError,generate_outputs,write_generation_files
+from .semantic import evaluate_semantically,load_references,summarize_semantic
 
 def build_parser():
     parser=argparse.ArgumentParser(prog="promptbench",description="Run repeatable prompt evaluations.")
@@ -17,6 +18,12 @@ def build_parser():
     generate.add_argument("cases",type=Path); generate.add_argument("outputs",type=Path)
     generate.add_argument("--provider",choices=["openai","anthropic","gemini"],required=True); generate.add_argument("--model",required=True)
     generate.add_argument("--metrics",type=Path); generate.add_argument("--temperature",type=float,default=0.0); generate.add_argument("--timeout",type=float,default=60.0)
+    judge=commands.add_parser("judge",help="score outputs semantically using a judge model")
+    judge.add_argument("cases",type=Path); judge.add_argument("outputs",type=Path)
+    judge.add_argument("--provider",choices=["openai","anthropic","gemini"],required=True); judge.add_argument("--model",required=True)
+    judge.add_argument("--references",type=Path,help="JSONL records with id and reference fields for groundedness checks")
+    judge.add_argument("--rubric",default="Answer accurately, follow the prompt, and do not invent facts.")
+    judge.add_argument("--report",type=Path); judge.add_argument("--temperature",type=float,default=0.0); judge.add_argument("--timeout",type=float,default=60.0)
     return parser
 
 def main(argv:list[str]|None=None)->int:
@@ -26,8 +33,15 @@ def main(argv:list[str]|None=None)->int:
         if args.command=="generate":
             records=generate_outputs(cases,args.provider,args.model,args.temperature,args.timeout)
             write_generation_files(records,str(args.outputs),str(args.metrics) if args.metrics else None)
-            print(json.dumps({"generated":len(records),"provider":args.provider,"model":args.model,"outputs":str(args.outputs),"metrics":str(args.metrics) if args.metrics else None},indent=2))
-            return 0
+            print(json.dumps({"generated":len(records),"provider":args.provider,"model":args.model,"outputs":str(args.outputs),"metrics":str(args.metrics) if args.metrics else None},indent=2)); return 0
+        if args.command=="judge":
+            refs=load_references(args.references) if args.references else {}
+            results=evaluate_semantically(cases,load_outputs(args.outputs),args.provider,args.model,args.rubric,refs,args.temperature,args.timeout)
+            report={"summary":summarize_semantic(results),"results":[r.to_dict() for r in results],
+                    "groundedness_checked":bool(refs),"judge_provider":args.provider,"judge_model":args.model}
+            rendered=json.dumps(report,indent=2,ensure_ascii=False)
+            if args.report: args.report.write_text(rendered+"\n",encoding="utf-8")
+            print(rendered); return 0
         if args.command=="run":
             if args.tag:
                 wanted=set(args.tag); cases=[c for c in cases if wanted.intersection(c.tags)]
