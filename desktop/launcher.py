@@ -82,6 +82,7 @@ def main() -> int:
             "server.headless": True,
             "browser.gatherUsageStats": False,
             "server.fileWatcherType": "none",
+            "global.developmentMode": False,
         }
         bootstrap.run(str(root / "web_app.py"), False, [], options)
         return 0
