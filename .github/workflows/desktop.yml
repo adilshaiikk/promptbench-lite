@@ -26,12 +26,14 @@ jobs:
         run: python -m pytest tests/test_desktop_launcher.py -q
       - name: Build Windows bundle
         run: pyinstaller --noconfirm --clean --windowed --name PromptBenchLite --collect-all streamlit --add-data "web_app.py;." --add-data "src;src" desktop/launcher.py
+      - name: Build console variant for Windows startup diagnostics
+        run: pyinstaller --noconfirm --clean --console --name PromptBenchLiteSmoke --collect-all streamlit --add-data "web_app.py;." --add-data "src;src" desktop/launcher.py
       - name: Smoke test packaged Windows app
         shell: pwsh
         run: |
           $env:PROMPTBENCH_SMOKE_TEST = "1"
           $env:PROMPTBENCH_SMOKE_LOG = Join-Path $env:RUNNER_TEMP "promptbench-smoke.log"
-          & "dist/PromptBenchLite/PromptBenchLite.exe"
+          & "dist/PromptBenchLiteSmoke/PromptBenchLiteSmoke.exe"
           $exitCode = $LASTEXITCODE
           if (Test-Path $env:PROMPTBENCH_SMOKE_LOG) { Get-Content $env:PROMPTBENCH_SMOKE_LOG }
           if ($exitCode -ne 0) { throw "Packaged Windows app failed startup smoke test" }
