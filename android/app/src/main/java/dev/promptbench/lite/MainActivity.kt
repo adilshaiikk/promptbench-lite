@@ -112,12 +112,13 @@ class MainActivity : Activity() {
     }
 
     private fun evaluate(c: Case, output: String): Result {
-        val failures = mutableListOf<String>()
-        val lowered = output.lowercase()
-        listStrings(c.checks.optJSONArray("must_contain")).forEach { if (!lowered.contains(it.lowercase())) failures.add("Missing required phrase: $it") }
-        listStrings(c.checks.optJSONArray("must_not_contain")).forEach { if (lowered.contains(it.lowercase())) failures.add("Found forbidden phrase: $it") }
-        if (c.checks.has("min_chars") && output.length < c.checks.optInt("min_chars")) failures.add("Output is too short.")
-        return Result(c.id, failures.isEmpty(), failures, output)
+        val checks = EvaluationChecks(
+            requiredPhrases = listStrings(c.checks.optJSONArray("must_contain")),
+            forbiddenPhrases = listStrings(c.checks.optJSONArray("must_not_contain")),
+            minimumCharacters = if (c.checks.has("min_chars")) c.checks.optInt("min_chars") else null
+        )
+        val evaluation = evaluateOutput(output, checks)
+        return Result(c.id, evaluation.passed, evaluation.failures, output)
     }
 
     private fun strings(value: String) = JSONArray(value.split(",").map { it.trim() }.filter { it.isNotEmpty() })
