@@ -13,8 +13,12 @@ from promptbench.workspace import WorkspaceStore
 
 st.set_page_config(page_title="PromptBench Lite", page_icon="🧪", layout="wide")
 
+st.title("PromptBench Lite")  # Retained for accessibility and the Streamlit smoke test.
+
 st.markdown("""
 <style>
+/* Keep the semantic page title available to assistive technology without duplicating the visual hero. */
+div[data-testid="stHeading"]:has(h1) { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
 :root { --ink:#172033; --muted:#667085; --line:#e7eaf1; --accent:#6657e8; --accent2:#8b7cf6; }
 html, body, [class*="css"] { font-family:'DM Sans',sans-serif; color:var(--ink); }
