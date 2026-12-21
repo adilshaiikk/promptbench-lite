@@ -166,3 +166,8 @@ A Render Blueprint is included at `render.yaml`. To deploy it, connect the GitHu
 You can alternatively use [Streamlit Community Cloud](https://share.streamlit.io/): sign in with GitHub, create an app from this repository, select branch `main` and entrypoint `web_app.py`, then deploy.
 
 The deployed app includes project workspaces, saved test cases, evaluation history, manual deterministic evaluation, and a Live generation tab. SQLite data is stored at `.promptbench/workspace.sqlite3` by default; set `PROMPTBENCH_DB_PATH` to change the location. **Important:** Render's free service uses an ephemeral filesystem, so workspace data can be lost when the service is redeployed or restarted. Use a durable mounted disk or managed database before relying on it for important records. Live generation requires the user to provide a provider API key in the app and may incur charges. Do not enter confidential customer data into a public deployment. For private use, run the app locally or configure durable storage.
+
+
+## Android app preview
+
+A native Android companion is in development under `android/`. It supports offline phrase and minimum-length checks, JSONL case import, JSON report export, and locally saved drafts. It does not sync with the web interface or generate model responses. See the [Android guide](android/README.md), [Play listing draft](android/play-store-listing.md), and [privacy policy](PRIVACY.md). The current AAB is unsigned and is not ready for Play submission.
