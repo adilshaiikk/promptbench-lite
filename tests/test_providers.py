@@ -1,3 +1,4 @@
+import io
 import json
 import urllib.error
 
@@ -112,7 +113,7 @@ def test_retries_transient_http_error_then_succeeds(monkeypatch):
     def fake_urlopen(request, timeout):
         attempts.append(1)
         if len(attempts) == 1:
-            raise urllib.error.HTTPError(request.full_url, 503, "busy", {}, None)
+            raise urllib.error.HTTPError(request.full_url, 503, "busy", {}, io.BytesIO(b"busy"))
         return FakeResponse({"choices": [{"message": {"content": "recovered"}}]})
 
     monkeypatch.setattr(providers.urllib.request, "urlopen", fake_urlopen)
@@ -128,7 +129,7 @@ def test_does_not_retry_permanent_http_error(monkeypatch):
 
     def fake_urlopen(request, timeout):
         attempts.append(1)
-        raise urllib.error.HTTPError(request.full_url, 401, "unauthorized", {}, None)
+        raise urllib.error.HTTPError(request.full_url, 401, "unauthorized", {}, io.BytesIO(b"unauthorized"))
 
     monkeypatch.setattr(providers.urllib.request, "urlopen", fake_urlopen)
     with pytest.raises(ProviderError, match="HTTP 401"):
@@ -164,3 +165,26 @@ def test_invalid_or_empty_provider_response_fails(monkeypatch, provider, payload
                         lambda request, timeout: FakeResponse(payload))
     with pytest.raises(ProviderError, match="response|empty"):
         generate_outputs([TestCase("a", "p", {})], provider, "model")
+
+
+
+def test_retry_after_header_is_honored(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-secret")
+    delays = []
+    attempts = []
+
+    def fake_urlopen(request, timeout):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise urllib.error.HTTPError(
+                request.full_url, 429, "rate limited",
+                {"Retry-After": "2"}, io.BytesIO(b"rate limited")
+            )
+        return FakeResponse({"choices": [{"message": {"content": "ok"}}]})
+
+    monkeypatch.setattr(providers.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(providers.time, "sleep", delays.append)
+    result = generate_outputs([TestCase("a", "p", {})], "openai", "model")
+    assert result[0].output == "ok"
+    assert delays == [2.0]
+    assert len(attempts) == 2
