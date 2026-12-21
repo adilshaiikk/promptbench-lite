@@ -158,3 +158,14 @@ streamlit run web_app.py
 ```
 
 The web interface currently supports required/forbidden phrase checks, minimum response length, evaluation summaries, and JSON/CSV exports. Semantic judging and live provider generation remain available through the CLI. A passing deterministic check is not proof of factual correctness or safety.
+
+### Deploy a public demo
+
+The repository includes a root-level `web_app.py` and `requirements.txt` for Streamlit Community Cloud.
+
+1. Sign in to [Streamlit Community Cloud](https://share.streamlit.io/) with GitHub.
+2. Create an app from this repository.
+3. Select branch `main` and entrypoint `web_app.py`.
+4. Deploy the app.
+
+The public demo currently evaluates manually supplied outputs using deterministic checks. Do not enter confidential customer data into a public deployment. For private use, run the app locally instead.
