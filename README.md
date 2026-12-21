@@ -2,62 +2,61 @@
 
 A lightweight toolkit for repeatable prompt evaluation across hosted LLM providers.
 
-It runs saved test prompts against a selected model, stores outputs, captures latency and token usage when returned by the provider, and evaluates responses with deterministic checks. Provider calls use Python's standard library; no SDK dependency is required.
-
-## Features
-- OpenAI, Anthropic, and Google Gemini API adapters.
-- API keys read from environment variables, never stored in test data or reports.
-- Generate JSONL model outputs from a JSONL test dataset.
-- Capture per-case latency and provider-reported input/output token counts.
-- Phrase, regex, and character-length checks; tagged cases; baseline comparison; JSON/CSV/HTML reports.
-- No mandatory runtime dependencies.
+## Capabilities
+- Generate outputs with OpenAI, Anthropic, and Gemini.
+- Deterministic phrase, regex, and length checks.
+- Compare baseline and candidate outputs.
+- Model-assisted semantic scoring for correctness, relevance, completeness, and (when references are supplied) groundedness.
+- Judge explanations and flags for potential unsupported claims.
+- JSON, CSV, and HTML deterministic reports; JSON semantic-judge reports.
+- API keys are read from environment variables and are never written to reports.
 
 ## Install
 Python 3.10+:
 ```bash
-git clone https://github.com/adilshaiikk/promptbench-lite.git
-cd promptbench-lite
-python -m pip install -e .
+pip install -e .
 ```
 
-## Configure API keys
-Set only the key for the provider you use. Never commit keys.
-```bash
-export OPENAI_API_KEY="your-key"
-export ANTHROPIC_API_KEY="your-key"
-export GEMINI_API_KEY="your-key"
-```
-On Windows PowerShell use `$env:OPENAI_API_KEY="your-key"` (and corresponding names for the other providers). The environment variable names are `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and `GEMINI_API_KEY`.
+## API keys
+Set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` in your environment. Never commit credentials.
 
-## Dataset
-Each line is a JSON object:
+## Dataset format
+One JSON object per line:
 ```json
-{"id":"support-01","prompt":"Explain a safe password reset.","tags":["support","safety"],"checks":{"must_contain":["reset"],"must_not_contain":["send me your password"],"min_chars":30,"max_chars":500}}
+{"id":"support-01","prompt":"Explain a safe password reset.","tags":["support","safety"],"checks":{"must_contain":["reset"],"min_chars":30}}
+```
+Reference file for groundedness checks:
+```json
+{"id":"support-01","reference":"The verified policy says users must use the account recovery page."}
 ```
 
-## Generate outputs
+## Generate and evaluate
+Generate candidate answers:
 ```bash
-promptbench generate cases.jsonl openai.jsonl --provider openai --model gpt-4.1-mini --metrics openai-metrics.json
-promptbench generate cases.jsonl anthropic.jsonl --provider anthropic --model claude-3-5-haiku-latest --metrics anthropic-metrics.json
-promptbench generate cases.jsonl gemini.jsonl --provider gemini --model gemini-2.0-flash --metrics gemini-metrics.json
+promptbench generate cases.jsonl answers.jsonl --provider openai --model gpt-4.1-mini --metrics metrics.json
 ```
-The command sends one sequential request per case and may incur API charges. Check current provider model availability and pricing before use. Model IDs are passed directly to the provider. Optional flags: `--temperature` (default 0.0) and `--timeout` (default 60 seconds).
-
-## Evaluate and compare
+Run deterministic checks:
 ```bash
-promptbench run cases.jsonl openai.jsonl --report report.json --csv report.csv --html report.html
-promptbench compare cases.jsonl baseline.jsonl candidate.jsonl --report comparison.json
-promptbench run cases.jsonl openai.jsonl --tag safety --tag support
+promptbench run cases.jsonl answers.jsonl --report report.json --html report.html
 ```
-Run exits 0 when all selected cases pass, 1 when any fail, 2 on invalid input or provider/configuration error. Compare exits 0 on completion and 2 on invalid input.
+Run semantic evaluation with a judge model:
+```bash
+promptbench judge cases.jsonl answers.jsonl --provider openai --model gpt-4.1-mini --references references.jsonl --report semantic-report.json
+```
+Omit `--references` to score correctness, relevance, and completeness without claiming reference-grounded verification. Use `--rubric "..." ` to supply a domain-specific rubric.
 
-## Metrics and limitations
-Metrics include provider, model, per-case observed latency, and token counts when the provider returns them. Cost is not calculated because pricing changes and varies by model and account terms. Requests are sequential; retries, concurrency, streaming, and automatic rate-limit handling are not implemented. A failed request stops generation. API keys are not written to generated files. Deterministic checks cannot establish factual accuracy or safety beyond explicit rules; semantic scoring remains a user-supplied hook.
+The judge is another model call and incurs API charges. Use a separate, trusted reference dataset for groundedness. The judge can make mistakes, so treat scores and flags as review signals, not proof that a response is factual or hallucination-free. The tool does not independently verify claims against the internet or external databases.
+
+## Score interpretation
+Each dimension is scored from 0.0 to 1.0. The overall score is the mean of correctness, relevance, and completeness; groundedness is included when a reference is provided. Scores below 0.7 are counted in the report as below threshold. This is a configurable heuristic, not a calibrated benchmark.
+
+## Limitations
+Requests are sequential. Retries, concurrency, streaming, automated rate-limit handling, and cost estimation are not implemented. Model identifiers and provider pricing/availability can change; check provider documentation before running paid evaluations. Semantic judging is probabilistic and sensitive to rubric and reference quality.
 
 ## Development
 ```bash
-python -m pip install -e ".[dev]"
-python -m pytest
+pip install -e ".[dev]"
+pytest
 ```
 GitHub Actions tests Python 3.10–3.13.
 
