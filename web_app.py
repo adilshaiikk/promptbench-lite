@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import os
 from io import StringIO
 
 import streamlit as st
 
 from promptbench.core import TestCase, evaluate_all, compare_results, summarize
+from promptbench.providers import ProviderError, generate_outputs
 
 st.set_page_config(page_title="PromptBench Lite", page_icon="🧪", layout="wide")
 
@@ -20,7 +22,7 @@ st.markdown("""
 
 st.title("PromptBench Lite")
 st.caption("Test prompts. Compare outputs. Make changes with evidence.")
-st.info("Your evaluation data stays in this app session. This interface does not send data to an AI provider.")
+st.info("Manual evaluation stays in this app session. Live generation sends prompts to the provider you select; review its privacy and billing terms before use.")
 
 def split_phrases(value: str) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
@@ -91,7 +93,7 @@ if "self_test_results" in st.session_state:
     else:
         st.error("Self-test failed: at least one deliberately bad response was incorrectly accepted.")
 
-tab_eval, tab_compare, tab_help = st.tabs(["Evaluate", "Compare versions", "How it works"])
+tab_eval, tab_generate, tab_compare, tab_help = st.tabs(["Evaluate", "Live generation", "Compare versions", "How it works"])
 
 with tab_eval:
     st.subheader("Build your test set")
@@ -154,6 +156,61 @@ with tab_eval:
         writer.writerows(result_rows(st.session_state["last_results"]))
         st.download_button("Download CSV report", csv_buffer.getvalue(), "promptbench-report.csv", "text/csv")
 
+with tab_generate:
+    st.subheader("Generate and evaluate with a live model")
+    st.caption("Provider API calls are made directly from this app session. Your API key is not written to reports or repository files.")
+    provider = st.selectbox("Provider", ["openai", "anthropic", "gemini"], key="live_provider")
+    model_defaults = {
+        "openai": "gpt-4.1-mini",
+        "anthropic": "claude-3-5-haiku-latest",
+        "gemini": "gemini-2.0-flash",
+    }
+    model = st.text_input("Model", value=model_defaults[provider], key=f"live_model_{provider}")
+    key_names = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}
+    api_key = st.text_input(f"{provider.title()} API key", type="password", key=f"live_key_{provider}")
+    temperature = st.slider("Temperature", min_value=0.0, max_value=2.0, value=0.0, step=0.1, key="live_temperature")
+    timeout = st.number_input("Request timeout (seconds)", min_value=5, max_value=180, value=60, step=5, key="live_timeout")
+    st.warning("Live generation sends each test prompt to the selected provider and may incur API charges. Do not submit confidential or personal data.")
+    if st.button("Generate responses and evaluate", type="primary", key="live_generate"):
+        try:
+            cases = build_cases(case_rows)
+            if not model.strip():
+                raise ValueError("Enter a model identifier.")
+            if not api_key.strip():
+                raise ValueError(f"Enter your {provider.title()} API key.")
+            env_name = key_names[provider]
+            previous_key = os.environ.get(env_name)
+            try:
+                os.environ[env_name] = api_key.strip()
+                records = generate_outputs(cases, provider, model.strip(), temperature=float(temperature), timeout=float(timeout))
+            finally:
+                if previous_key is None:
+                    os.environ.pop(env_name, None)
+                else:
+                    os.environ[env_name] = previous_key
+            generated_outputs = {record.id: record.output for record in records}
+            generated_results = evaluate_all(cases, generated_outputs)
+            st.session_state["live_results"] = generated_results
+            st.session_state["live_summary"] = summarize(generated_results)
+            st.session_state["live_records"] = [record.to_dict() for record in records]
+            st.session_state["live_provider_label"] = f"{provider} · {model.strip()}"
+        except (ValueError, TypeError, ProviderError, OSError) as exc:
+            st.error(str(exc))
+
+    if "live_results" in st.session_state:
+        st.subheader("Live generation results")
+        st.caption(st.session_state["live_provider_label"])
+        summary = st.session_state["live_summary"]
+        a, b, d = st.columns(3)
+        a.metric("Test cases", summary["total"])
+        b.metric("Passed", summary["passed"])
+        d.metric("Pass rate", f'{summary["pass_rate"]:.0%}')
+        st.dataframe(result_rows(st.session_state["live_results"]), use_container_width=True, hide_index=True)
+        report = {"provider": st.session_state["live_provider_label"], "summary": summary,
+                  "results": [item.to_dict() for item in st.session_state["live_results"]],
+                  "generation_metrics": st.session_state["live_records"]}
+        st.download_button("Download live evaluation report", json.dumps(report, indent=2), "promptbench-live-report.json", "application/json")
+
 with tab_compare:
     st.subheader("Compare two prompt versions")
     st.caption("Use identical test IDs for both versions. PromptBench compares deterministic pass/fail outcomes.")
@@ -207,6 +264,6 @@ with tab_help:
 - **Minimum characters:** checks that the response is not shorter than the specified length.
 - **Comparison:** runs the same checks against baseline and candidate responses.
 
-This first web interface runs deterministic checks only. It does not decide whether an answer is factually correct or safe. Semantic judging and live model generation remain available through the Python CLI in v0.7.0.
+The web interface supports deterministic checks and optional live generation with OpenAI, Anthropic, or Gemini. Live generation sends prompts to the selected provider and may incur charges. It does not decide whether an answer is factually correct or safe. Semantic judging remains available through the Python CLI.
 """)
     st.warning("A passing result means the configured checks passed. It is not a guarantee that the answer is factually correct.")
