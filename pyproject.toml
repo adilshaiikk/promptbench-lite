@@ -4,16 +4,36 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "promptbench-lite"
-version = "0.6.0"
+version = "0.7.0"
 description = "A lightweight toolkit for repeatable prompt evaluation with resilient LLM provider adapters."
 readme = "README.md"
 requires-python = ">=3.10"
 license = {file = "LICENSE"}
 authors = [{name = "PromptBench Lite contributors"}]
+keywords = ["prompt-evaluation", "llm", "benchmarking", "ai-evaluation", "testing"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Testing",
+]
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=7.0"]
+dev = ["pytest>=7.0", "build>=1.2", "twine>=5.0"]
+
+[project.urls]
+Homepage = "https://github.com/adilshaiikk/promptbench-lite"
+Repository = "https://github.com/adilshaiikk/promptbench-lite"
+Issues = "https://github.com/adilshaiikk/promptbench-lite/issues"
+Changelog = "https://github.com/adilshaiikk/promptbench-lite/releases"
 
 [project.scripts]
 promptbench = "promptbench.cli:main"

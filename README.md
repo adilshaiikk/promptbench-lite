@@ -2,7 +2,12 @@
 
 A lightweight toolkit for repeatable prompt evaluation across hosted LLM providers.
 
+[![CI](https://github.com/adilshaiikk/promptbench-lite/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/adilshaiikk/promptbench-lite/actions/workflows/ci.yml)
+[![PyPI version](https://img.shields.io/pypi/v/promptbench-lite)](https://pypi.org/project/promptbench-lite/)
+[![Python versions](https://img.shields.io/pypi/pyversions/promptbench-lite)](https://pypi.org/project/promptbench-lite/)
+
 ## Capabilities
+
 - Generate outputs with OpenAI, Anthropic, and Gemini.
 - Deterministic phrase, regex, and length checks.
 - Compare baseline and candidate outputs.
@@ -11,54 +16,127 @@ A lightweight toolkit for repeatable prompt evaluation across hosted LLM provide
 - JSON, CSV, and HTML deterministic reports; JSON semantic-judge reports.
 - API keys are read from environment variables and are never written to reports.
 
+## Requirements
+
+Python 3.10 or newer.
+
 ## Install
-Python 3.10+:
+
+Install the published package:
+
 ```bash
-pip install -e .
+python -m pip install --upgrade promptbench-lite
 ```
 
-## API keys
-Set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` in your environment. Never commit credentials.
+Or install the latest source checkout:
+
+```bash
+python -m pip install git+https://github.com/adilshaiikk/promptbench-lite.git
+```
+
+For development:
+
+```bash
+git clone https://github.com/adilshaiikk/promptbench-lite.git
+cd promptbench-lite
+python -m pip install -e ".[dev]"
+pytest
+```
+
+## Quick start: deterministic evaluation
+
+The repository includes a small working dataset and output set. From the repository root:
+
+```bash
+promptbench run examples/sample_cases.jsonl examples/sample_outputs.jsonl --report report.json --csv report.csv --html report.html
+```
+
+The command prints a JSON summary and writes the requested reports. A non-zero exit code indicates one or more failed deterministic checks.
+
+## API keys and model providers
+
+Set only the provider key you intend to use. Never commit credentials.
+
+**OpenAI**
+```bash
+export OPENAI_API_KEY="your-key"
+```
+
+**Anthropic**
+```bash
+export ANTHROPIC_API_KEY="your-key"
+```
+
+**Gemini**
+```bash
+export GEMINI_API_KEY="your-key"
+```
+
+Generate candidate answers:
+
+```bash
+promptbench generate examples/sample_cases.jsonl generated.jsonl --provider openai --model gpt-4.1-mini --metrics metrics.json
+```
+
+Run semantic evaluation with a judge model:
+
+```bash
+promptbench judge examples/sample_cases.jsonl generated.jsonl --provider openai --model gpt-4.1-mini --report semantic-report.json
+```
+
+These commands make paid provider API calls. Model identifiers, availability, and pricing can change; check the provider's current documentation before running them.
 
 ## Dataset format
+
 One JSON object per line:
+
 ```json
 {"id":"support-01","prompt":"Explain a safe password reset.","tags":["support","safety"],"checks":{"must_contain":["reset"],"min_chars":30}}
 ```
+
 Reference file for groundedness checks:
+
 ```json
 {"id":"support-01","reference":"The verified policy says users must use the account recovery page."}
 ```
 
-## Generate and evaluate
-Generate candidate answers:
+## Compare prompt versions
+
 ```bash
-promptbench generate cases.jsonl answers.jsonl --provider openai --model gpt-4.1-mini --metrics metrics.json
+promptbench compare examples/sample_cases.jsonl examples/sample_outputs.jsonl examples/sample_outputs_candidate.jsonl --report comparison.json
 ```
-Run deterministic checks:
-```bash
-promptbench run cases.jsonl answers.jsonl --report report.json --html report.html
-```
-Run semantic evaluation with a judge model:
-```bash
-promptbench judge cases.jsonl answers.jsonl --provider openai --model gpt-4.1-mini --references references.jsonl --report semantic-report.json
-```
-Omit `--references` to score correctness, relevance, and completeness without claiming reference-grounded verification. Use `--rubric "..." ` to supply a domain-specific rubric.
+
+## Score interpretation and limitations
+
+Each semantic dimension is scored from 0.0 to 1.0. The overall score is the mean of correctness, relevance, and completeness; groundedness is included when a reference is provided. Scores below 0.7 are counted in the report as below threshold. This is a configurable heuristic, not a calibrated benchmark.
 
 The judge is another model call and incurs API charges. Use a separate, trusted reference dataset for groundedness. The judge can make mistakes, so treat scores and flags as review signals, not proof that a response is factual or hallucination-free. The tool does not independently verify claims against the internet or external databases.
 
-## Score interpretation
-Each dimension is scored from 0.0 to 1.0. The overall score is the mean of correctness, relevance, and completeness; groundedness is included when a reference is provided. Scores below 0.7 are counted in the report as below threshold. This is a configurable heuristic, not a calibrated benchmark.
+Requests are sequential. Bounded retries are supported for transient network errors, HTTP 429, and selected 5xx responses; permanent 4xx errors are not retried. Retry delays honor a valid Retry-After header and are capped at 30 seconds. Concurrency, streaming, and cost estimation are not implemented.
 
-## Limitations
-Requests are sequential. Bounded retries are supported for transient network errors, HTTP 429, and selected 5xx responses; permanent 4xx errors are not retried. Retry delays honor a valid Retry-After header and are capped at 30 seconds. Concurrency, streaming, and cost estimation are not implemented. Model identifiers and provider pricing/availability can change; check provider documentation before running paid evaluations. Semantic judging is probabilistic and sensitive to rubric and reference quality.
+## Release and package publishing
+
+GitHub Releases are built from version tags. The PyPI publishing workflow uses PyPI Trusted Publishing (OIDC), so no long-lived PyPI API token is stored in GitHub.
+
+Before the first publish, configure a PyPI Trusted Publisher for:
+- Owner: `adilshaiikk`
+- Repository: `promptbench-lite`
+- Workflow filename: `publish.yml`
+- Environment: `pypi`
+
+Then publish a GitHub Release for the matching version tag. The workflow builds the source distribution and wheel, validates them with Twine, and publishes them to PyPI. See [PyPI Trusted Publishers](https://docs.pypi.org/trusted-publishers/).
 
 ## Development
+
 ```bash
-pip install -e ".[dev]"
+python -m pip install -e ".[dev]"
 pytest
+python -m build
+python -m twine check dist/*
 ```
-GitHub Actions tests Python 3.10–3.13.
+
+GitHub Actions tests Python 3.10–3.13 and validates package artifacts.
 
 ## License
+
 MIT. See [LICENSE](LICENSE).
