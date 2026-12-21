@@ -26,7 +26,7 @@ class MainActivity : Activity() {
         root.addView(TextView(this).apply { text = "PromptBench Lite"; textSize = 26f; setTypeface(null, Typeface.BOLD) })
         root.addView(TextView(this).apply { text = "Offline prompt evaluation"; textSize = 15f; setPadding(0, 4, 0, 18) })
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(button("Import JSONL") { choose(importCode, "application/json", Intent.ACTION_OPEN_DOCUMENT) })
+        actions.addView(button("Import JSONL") { choose(importCode, "*/*", Intent.ACTION_OPEN_DOCUMENT) })
         actions.addView(button("Export report") { exportReport() })
         root.addView(actions)
         root.addView(button("Add test case") { addCase() })
