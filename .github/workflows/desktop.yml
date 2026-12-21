@@ -21,11 +21,17 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install desktop dependencies
-        run: python -m pip install -r desktop/requirements.txt pytest pytest
+        run: python -m pip install -r desktop/requirements.txt pytest
       - name: Run desktop launcher checks
         run: python -m pytest tests/test_desktop_launcher.py -q
       - name: Build Windows bundle
         run: pyinstaller --noconfirm --clean --windowed --name PromptBenchLite --collect-all streamlit --collect-all PySide6.QtWebEngineCore --collect-all PySide6.QtWebEngineWidgets --add-data "web_app.py;." --add-data "src;src" desktop/launcher.py
+      - name: Check Windows bundle size
+        shell: pwsh
+        run: |
+          $bytes = (Get-ChildItem dist/PromptBenchLite -Recurse -File | Measure-Object -Property Length -Sum).Sum
+          Write-Host "Windows bundle size: $bytes bytes"
+          if ($bytes -gt 800000000) { throw "Windows bundle exceeds 800 MB" }
       - uses: actions/upload-artifact@v4
         with:
           name: promptbench-lite-desktop-windows
@@ -46,6 +52,11 @@ jobs:
         run: python -m pytest tests/test_desktop_launcher.py -q
       - name: Build macOS bundle
         run: pyinstaller --noconfirm --clean --windowed --name PromptBenchLite --collect-all streamlit --collect-all PySide6.QtWebEngineCore --collect-all PySide6.QtWebEngineWidgets --add-data "web_app.py:." --add-data "src:src" desktop/launcher.py
+      - name: Check macOS bundle size
+        run: |
+          bytes=$(du -sk dist/PromptBenchLite.app | cut -f1)
+          echo "macOS bundle size: $((bytes * 1024)) bytes"
+          test "$bytes" -lt 800000
       - uses: actions/upload-artifact@v4
         with:
           name: promptbench-lite-desktop-macos
