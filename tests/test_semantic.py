@@ -44,3 +44,19 @@ def test_reference_loader(tmp_path):
     path.write_text('{"id":"a","reference":"Ground truth"}\n', encoding="utf-8")
     assert load_references(path) == {"a": "Ground truth"}
     assert summarize_semantic([])["total"] == 0
+
+
+
+def test_semantic_evaluation_passes_retry_policy_to_generator():
+    received = {}
+
+    def recording_generator(cases, provider, model, **kwargs):
+        received.update(kwargs)
+        return fake_generator(cases, provider, model, **kwargs)
+
+    evaluate_semantically(
+        [TestCase("a", "Q", {})], {"a": "A"}, "openai", "judge",
+        max_attempts=5, retry_backoff=2.5, generator=recording_generator,
+    )
+    assert received["max_attempts"] == 5
+    assert received["retry_backoff"] == 2.5
