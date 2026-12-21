@@ -21,7 +21,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install desktop dependencies
-        run: python -m pip install -r desktop/requirements.txt
+        run: python -m pip install -r desktop/requirements.txt pytest
+      - name: Run desktop launcher checks
+        run: python -m pytest tests/test_desktop_launcher.py -q
       - name: Build Windows bundle
         run: pyinstaller --noconfirm --clean --windowed --name PromptBenchLite --collect-all streamlit --collect-all PySide6 --add-data "web_app.py;." --add-data "src;src" desktop/launcher.py
       - uses: actions/upload-artifact@v4
@@ -40,6 +42,8 @@ jobs:
           python-version: "3.12"
       - name: Install desktop dependencies
         run: python -m pip install -r desktop/requirements.txt
+      - name: Run desktop launcher checks
+        run: python -m pytest tests/test_desktop_launcher.py -q
       - name: Build macOS bundle
         run: pyinstaller --noconfirm --clean --windowed --name PromptBenchLite --collect-all streamlit --collect-all PySide6 --add-data "web_app.py:." --add-data "src:src" desktop/launcher.py
       - uses: actions/upload-artifact@v4
