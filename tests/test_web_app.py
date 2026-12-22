@@ -67,6 +67,7 @@ def test_manual_evaluation_outcome_chart_renders():
     assert not app.exception
     assert any(metric.label == "Pass rate" for metric in app.metric)
     assert any(item.value == "Case outcomes" for item in app.caption)
+    assert any(button.label == "Download HTML report" for button in app.get("download_button"))
 
 
 def test_manual_and_live_evaluations_save_named_runs(monkeypatch, tmp_path):
@@ -129,3 +130,27 @@ def test_builtin_failure_test_renders_failure_breakdown():
 
     assert not app.exception
     assert any(item.value == "Failure reasons" for item in app.caption)
+
+def test_html_report_escapes_user_content_and_includes_summary():
+    from promptbench.web_reports import build_html_report
+
+    report = build_html_report(
+        [
+            EvaluationResult(
+                "<case>&",
+                False,
+                ("Missing <safe> & required",),
+                "<script>alert('x')</script>",
+            )
+        ],
+        "<PromptBench & report>",
+        {"Provider": "test <provider>"},
+    )
+
+    assert "<title>&lt;PromptBench &amp; report&gt;</title>" in report
+    assert "&lt;case&gt;&amp;" in report
+    assert "Missing &lt;safe&gt; &amp; required" in report
+    assert "&lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt;" in report
+    assert "<script>alert('x')</script>" not in report
+    assert "0%" in report
+    assert "test &lt;provider&gt;" in report
