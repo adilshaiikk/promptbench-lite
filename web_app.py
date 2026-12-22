@@ -212,6 +212,9 @@ with tab_eval:
         with st.expander("Saved evaluation history"):
             history = workspace_store.list_runs(active_workspace_id)
             if history:
+                trend = [{"Run": f'{item["run_name"]} · {item["created_at"][:16].replace("T", " ")}', "Pass rate": float(item["summary"].get("pass_rate", 0))} for item in reversed(history)]
+                st.caption("Pass rate across saved evaluations")
+                st.line_chart(trend, x="Run", y="Pass rate", height=200)
                 st.dataframe([{"Run": item["run_name"], "Date": item["created_at"], "Pass rate": f'{item["summary"].get("pass_rate", 0):.0%}', "Passed": item["summary"].get("passed", 0), "Failed": item["summary"].get("failed", 0)} for item in history], use_container_width=True, hide_index=True)
                 history_labels = {item["id"]: f'{item["run_name"]} · {item["created_at"][:19].replace("T", " ")}' for item in history}
                 chosen_run_id = st.selectbox("Open saved evaluation", list(history_labels), format_func=lambda item: history_labels[item], key="saved_run_picker")
@@ -377,6 +380,7 @@ with tab_compare:
             x,y = st.columns(2)
             x.metric("Baseline pass rate", f'{left_summary["pass_rate"]:.0%}')
             y.metric("Candidate pass rate", f'{right_summary["pass_rate"]:.0%}', f'{right_summary["pass_rate"]-left_summary["pass_rate"]:+.0%}')
+            st.bar_chart([{"Version": "Baseline", "Pass rate": left_summary["pass_rate"]}, {"Version": "Candidate", "Pass rate": right_summary["pass_rate"]}], x="Version", y="Pass rate", height=220)
             st.dataframe([{"Test ID":r.id,"Baseline": "PASS" if r.baseline_passed else "FAIL",
                            "Candidate":"PASS" if r.candidate_passed else "FAIL","Result":r.winner.title()} for r in comparisons],
                          use_container_width=True, hide_index=True)
