@@ -106,3 +106,26 @@ def test_manual_and_live_evaluations_save_named_runs(monkeypatch, tmp_path):
     assert live["results"][0]["output"] == "Live response"
 
 
+
+def test_failure_reason_summary_counts_occurrences_and_affected_cases():
+    from promptbench.web_analytics import summarize_failure_reasons
+
+    results = [
+        EvaluationResult("case-1", False, ("Missing required phrase: 'safe'", "Output too short"), "bad"),
+        EvaluationResult("case-2", False, ("Missing required phrase: 'safe'",), "bad"),
+        EvaluationResult("case-3", True, (), "good"),
+    ]
+
+    assert summarize_failure_reasons(results) == [
+        {"Failure reason": "Missing required phrase: 'safe'", "Occurrences": 2, "Affected cases": 2},
+        {"Failure reason": "Output too short", "Occurrences": 1, "Affected cases": 1},
+    ]
+
+
+def test_builtin_failure_test_renders_failure_breakdown():
+    app_path = Path(__file__).resolve().parents[1] / "web_app.py"
+    app = AppTest.from_file(str(app_path)).run()
+    next(button for button in app.button if button.label == "Run built-in failure-detection test").click().run()
+
+    assert not app.exception
+    assert any(item.value == "Failure reasons" for item in app.caption)
