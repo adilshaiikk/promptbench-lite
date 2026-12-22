@@ -51,3 +51,14 @@ def test_prompt_version_comparison_renders_visualization():
     assert not app.exception
     assert any(metric.label == "Baseline pass rate" for metric in app.metric)
     assert any(metric.label == "Candidate pass rate" for metric in app.metric)
+
+
+def test_manual_evaluation_outcome_chart_renders():
+    app_path = Path(__file__).resolve().parents[1] / "web_app.py"
+    app = AppTest.from_file(str(app_path)).run()
+    run_evaluation = next(button for button in app.button if button.label == "Run evaluation")
+    run_evaluation.click().run()
+
+    assert not app.exception
+    assert any(metric.label == "Pass rate" for metric in app.metric)
+    assert any(item.value == "Case outcomes" for item in app.caption)
