@@ -13,6 +13,7 @@ from promptbench.core import TestCase, evaluate_all, compare_results, summarize
 from promptbench.providers import ProviderError, generate_outputs
 from promptbench.workspace import WorkspaceStore
 from promptbench.web_import import assess_output_coverage, output_coverage_messages, parse_case_upload, parse_output_upload
+from promptbench.web_analytics import summarize_failure_reasons
 
 st.set_page_config(page_title="PromptBench Lite", page_icon="🧪", layout="wide")
 
@@ -141,20 +142,6 @@ def render_outcome_chart(summary):
         tooltip=[alt.Tooltip("Outcome:N"), alt.Tooltip("Count:Q", title="Test cases")],
     )
     st.altair_chart(_polish_chart(chart, 180), use_container_width=True, theme=None)
-
-
-def summarize_failure_reasons(results):
-    """Count repeated failure messages and the distinct cases affected by each."""
-    counts = {}
-    affected = {}
-    for result in results:
-        for reason in set(result.failures):
-            counts[reason] = counts.get(reason, 0) + 1
-            affected[reason] = affected.get(reason, 0) + 1
-    return [
-        {"Failure reason": reason, "Occurrences": count, "Affected cases": affected[reason]}
-        for reason, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
-    ]
 
 
 def render_failure_reasons(results):
