@@ -12,7 +12,7 @@ import streamlit as st
 from promptbench.core import TestCase, evaluate_all, compare_results, summarize
 from promptbench.providers import ProviderError, generate_outputs
 from promptbench.workspace import WorkspaceStore
-from promptbench.web_import import parse_case_upload
+from promptbench.web_import import parse_case_upload, parse_output_upload
 
 st.set_page_config(page_title="PromptBench Lite", page_icon="🧪", layout="wide")
 
@@ -346,6 +346,17 @@ with tab_eval:
                 st.caption("No saved runs yet. Run an evaluation and save it below.")
     st.subheader("Paste model responses")
     st.caption("The response ID must match the corresponding test ID.")
+    st.markdown("#### Import model outputs")
+    st.caption("Load CLI-generated JSON or JSONL outputs, or a CSV with id and output columns.")
+    output_file = st.file_uploader("Choose model outputs", type=["json", "jsonl", "csv"], key="output_upload")
+    if output_file is not None and st.button("Import model outputs", key="import_model_outputs"):
+        try:
+            imported_outputs = parse_output_upload(output_file.getvalue(), output_file.name)
+            st.session_state["output_editor"] = imported_outputs
+            st.success(f"Imported {len(imported_outputs)} model outputs. Review them below before evaluation.")
+            st.rerun()
+        except ValueError as exc:
+            st.error(f"Could not import model outputs: {exc}")
     default_outputs = [
         {"id":"support-001","output":"To reset your password, open the account sign-in page and choose the password reset option. Follow the verified instructions sent to your registered email."},
         {"id":"format-001","output":"1. Boil fresh water. 2. Add tea leaves and steep. 3. Strain into a cup and serve."},

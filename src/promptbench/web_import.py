@@ -92,3 +92,64 @@ def parse_case_upload(content: bytes, filename: str) -> list[dict[str, Any]]:
     if len(set(ids)) != len(ids):
         raise ValueError("Every test case ID in the dataset must be unique.")
     return rows
+
+
+def parse_output_upload(content: bytes, filename: str) -> list[dict[str, str]]:
+    """Parse JSON, JSONL, or CSV model outputs into response-editor rows."""
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError("The output file must be UTF-8 text.") from exc
+    suffix = Path(filename).suffix.lower()
+    if suffix == ".json":
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid JSON output file: {exc.msg}.") from exc
+        if isinstance(payload, dict) and isinstance(payload.get("outputs"), list):
+            items = payload["outputs"]
+        elif isinstance(payload, list):
+            items = payload
+        elif isinstance(payload, dict) and all(isinstance(value, str) for value in payload.values()):
+            items = [{"id": case_id, "output": output} for case_id, output in payload.items()]
+        else:
+            raise ValueError("JSON outputs must be an array, an object with an 'outputs' array, or an ID-to-output object.")
+    elif suffix == ".jsonl":
+        items = []
+        for line_number, line in enumerate(text.splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                items.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"Invalid JSON on line {line_number}: {exc.msg}.") from exc
+    elif suffix == ".csv":
+        try:
+            items = list(csv.DictReader(io.StringIO(text)))
+        except csv.Error as exc:
+            raise ValueError(f"Invalid CSV output file: {exc}.") from exc
+        if not items:
+            raise ValueError("CSV output file has no response rows.")
+    else:
+        raise ValueError("Use a .json, .jsonl, or .csv output file.")
+    if not items:
+        raise ValueError("Output file has no responses.")
+    rows = []
+    for index, item in enumerate(items, 1):
+        if not isinstance(item, dict):
+            raise ValueError(f"Response {index} must be a JSON object.")
+        case_id = str(item.get("id", "")).strip()
+        if not case_id:
+            raise ValueError(f"Response {index} needs an id.")
+        if "output" not in item and "response" not in item:
+            raise ValueError(f"Response {index} needs an output field.")
+        output = item.get("output", item.get("response"))
+        if output is None:
+            output = ""
+        elif not isinstance(output, str):
+            raise ValueError(f"Output for {case_id!r} must be text.")
+        rows.append({"id": case_id, "output": output})
+    ids = [row["id"] for row in rows]
+    if len(set(ids)) != len(ids):
+        raise ValueError("Every response ID in the file must be unique.")
+    return rows
