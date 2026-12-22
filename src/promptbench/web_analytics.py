@@ -15,3 +15,17 @@ def summarize_failure_reasons(results):
         {"Failure reason": reason, "Occurrences": count, "Affected cases": affected[reason]}
         for reason, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
     ]
+
+def filter_results(results, status: str = "All cases", query: str = ""):
+    """Filter evaluation results by status and a case-insensitive ID substring."""
+    normalized_query = query.strip().casefold()
+    filtered = []
+    for result in results:
+        if status == "Failed only" and result.passed:
+            continue
+        if status == "Passed only" and not result.passed:
+            continue
+        if normalized_query and normalized_query not in result.id.casefold():
+            continue
+        filtered.append(result)
+    return filtered

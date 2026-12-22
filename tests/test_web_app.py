@@ -69,6 +69,14 @@ def test_manual_evaluation_outcome_chart_renders():
     assert any(item.value == "Case outcomes" for item in app.caption)
     assert any(button.label == "Download HTML report" for button in app.get("download_button"))
 
+    search = next(item for item in app.text_input if item.label == "Search test ID")
+    search.set_value("format-001").run()
+    assert any(item.value == "Showing 1 of 2 cases." for item in app.caption)
+
+    status = next(item for item in app.selectbox if item.label == "Case status")
+    status.set_value("Failed only").run()
+    assert any(item.value == "Showing 0 of 2 cases." for item in app.caption)
+
 
 def test_manual_and_live_evaluations_save_named_runs(monkeypatch, tmp_path):
     monkeypatch.setenv("PROMPTBENCH_DB_PATH", str(tmp_path / "workspace.sqlite3"))
@@ -154,3 +162,16 @@ def test_html_report_escapes_user_content_and_includes_summary():
     assert "<script>alert('x')</script>" not in report
     assert "0%" in report
     assert "test &lt;provider&gt;" in report
+
+def test_filter_results_matches_status_and_case_id():
+    from promptbench.web_analytics import filter_results
+
+    results = [
+        EvaluationResult("Support-A", False, ("Missing response",), "bad"),
+        EvaluationResult("format-b", True, (), "good"),
+        EvaluationResult("other-c", False, ("Too short",), "bad"),
+    ]
+
+    assert [item.id for item in filter_results(results, "Failed only")] == ["Support-A", "other-c"]
+    assert [item.id for item in filter_results(results, "Passed only", "FORMAT")] == ["format-b"]
+    assert filter_results(results, "All cases", "missing") == []

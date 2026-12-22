@@ -13,7 +13,7 @@ from promptbench.core import TestCase, evaluate_all, compare_results, summarize
 from promptbench.providers import ProviderError, generate_outputs
 from promptbench.workspace import WorkspaceStore
 from promptbench.web_import import assess_output_coverage, output_coverage_messages, parse_case_upload, parse_output_upload
-from promptbench.web_analytics import summarize_failure_reasons
+from promptbench.web_analytics import filter_results, summarize_failure_reasons
 from promptbench.web_reports import build_html_report
 
 st.set_page_config(page_title="PromptBench Lite", page_icon="🧪", layout="wide")
@@ -143,6 +143,29 @@ def render_outcome_chart(summary):
         tooltip=[alt.Tooltip("Outcome:N"), alt.Tooltip("Count:Q", title="Test cases")],
     )
     st.altair_chart(_polish_chart(chart, 180), use_container_width=True, theme=None)
+
+
+def render_result_browser(results, key_prefix: str):
+    """Render status and ID filters before the case-level results table."""
+    status_col, search_col = st.columns([1, 2])
+    with status_col:
+        status = st.selectbox(
+            "Case status",
+            ["All cases", "Failed only", "Passed only"],
+            key=f"{key_prefix}_status",
+        )
+    with search_col:
+        query = st.text_input(
+            "Search test ID",
+            placeholder="Type part of a test ID",
+            key=f"{key_prefix}_query",
+        )
+    visible_results = filter_results(results, status, query)
+    st.caption(f"Showing {len(visible_results)} of {len(results)} cases.")
+    if visible_results:
+        st.dataframe(result_rows(visible_results), use_container_width=True, hide_index=True, height=420)
+    else:
+        st.info("No cases match these filters.")
 
 
 def render_failure_reasons(results):
@@ -429,7 +452,7 @@ with tab_eval:
                 st.warning(message)
         render_outcome_chart(summary)
         render_failure_reasons(st.session_state["last_results"])
-        st.dataframe(result_rows(st.session_state["last_results"]), use_container_width=True, hide_index=True)
+        render_result_browser(st.session_state["last_results"], "manual_results")
         payload = {"summary":summary,"response_coverage":st.session_state.get("last_coverage", {}),"results":[r.to_dict() for r in st.session_state["last_results"]]}
         st.download_button("Download JSON report", json.dumps(payload, indent=2), "promptbench-report.json", "application/json")
         csv_buffer = StringIO()
@@ -507,7 +530,7 @@ with tab_generate:
         st.caption("Case outcomes")
         render_outcome_chart(summary)
         render_failure_reasons(st.session_state["live_results"])
-        st.dataframe(result_rows(st.session_state["live_results"]), use_container_width=True, hide_index=True)
+        render_result_browser(st.session_state["live_results"], "live_results")
         report = {"provider": st.session_state["live_provider_label"], "summary": summary,
                   "results": [item.to_dict() for item in st.session_state["live_results"]],
                   "generation_metrics": st.session_state["live_records"]}
