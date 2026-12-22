@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from promptbench.web_import import assess_output_coverage, parse_case_upload, parse_output_upload
+from promptbench.web_import import assess_output_coverage, output_coverage_messages, parse_case_upload, parse_output_upload
 
 
 def test_imports_promptbench_json_cases_and_check_fields():
@@ -99,3 +99,13 @@ def test_assesses_missing_and_unexpected_output_ids():
         "missing": ["case-2"],
         "unexpected": ["extra-case"],
     }
+
+
+def test_formats_missing_and_unexpected_output_messages():
+    coverage = assess_output_coverage(["case-1", "case-2"], ["case-1", "extra-case"])
+
+    assert output_coverage_messages(coverage) == [
+        "Missing responses for test IDs: case-2. These cases count as failed.",
+        "Unused response IDs: extra-case.",
+    ]
+    assert output_coverage_messages(assess_output_coverage(["case-1"], ["case-1"])) == []
