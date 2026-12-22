@@ -12,6 +12,7 @@ def test_web_app_renders_and_builtin_failure_test_passes():
 
     assert not app.exception
     assert any("PromptBench Lite" in title.value for title in app.title)
+    assert any(item.label == "Choose model outputs" for item in app.get("file_uploader"))
     download_labels = {button.label for button in app.get("download_button")}
     assert "Download CSV template" in download_labels
     assert "Export test set as JSON" in download_labels
