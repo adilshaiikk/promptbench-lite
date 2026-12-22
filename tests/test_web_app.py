@@ -108,7 +108,7 @@ def test_manual_and_live_evaluations_save_named_runs(monkeypatch, tmp_path):
 
 
 def test_failure_reason_summary_counts_occurrences_and_affected_cases():
-    from web_app import summarize_failure_reasons
+    from promptbench.web_analytics import summarize_failure_reasons
 
     results = [
         EvaluationResult("case-1", False, ("Missing required phrase: 'safe'", "Output too short"), "bad"),
