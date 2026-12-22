@@ -213,6 +213,18 @@ with tab_eval:
             history = workspace_store.list_runs(active_workspace_id)
             if history:
                 st.dataframe([{"Run": item["run_name"], "Date": item["created_at"], "Pass rate": f'{item["summary"].get("pass_rate", 0):.0%}', "Passed": item["summary"].get("passed", 0), "Failed": item["summary"].get("failed", 0)} for item in history], use_container_width=True, hide_index=True)
+                history_labels = {item["id"]: f'{item["run_name"]} · {item["created_at"][:19].replace("T", " ")}' for item in history}
+                chosen_run_id = st.selectbox("Open saved evaluation", list(history_labels), format_func=lambda item: history_labels[item], key="saved_run_picker")
+                chosen_run = workspace_store.get_run(chosen_run_id)
+                if chosen_run:
+                    st.caption(" · ".join(part for part in [chosen_run.get("provider"), chosen_run.get("model")] if part) or "Manual evaluation")
+                    saved_summary = chosen_run["summary"]
+                    x, y, z = st.columns(3)
+                    x.metric("Pass rate", f'{saved_summary.get("pass_rate", 0):.0%}')
+                    y.metric("Passed", saved_summary.get("passed", 0))
+                    z.metric("Failed", saved_summary.get("failed", 0))
+                    st.dataframe([{"Test case": item.get("id", ""), "Status": "PASS" if item.get("passed") else "FAIL", "Failures": " | ".join(item.get("failures", [])) or "—", "Output": item.get("output", "")} for item in chosen_run["results"]], use_container_width=True, hide_index=True)
+                    st.download_button("Download saved run report", json.dumps({"run_name": chosen_run["run_name"], "created_at": chosen_run["created_at"], "provider": chosen_run.get("provider"), "model": chosen_run.get("model"), "summary": saved_summary, "results": chosen_run["results"]}, indent=2, ensure_ascii=False), f'promptbench-{chosen_run["run_name"].replace(" ", "-")}.json', "application/json", key="download_saved_run")
             else:
                 st.caption("No saved runs yet. Run an evaluation and save it below.")
     st.subheader("Paste model responses")
