@@ -1,6 +1,7 @@
 """Optional Streamlit interface for PromptBench Lite."""
 from __future__ import annotations
 
+import csv
 import json
 import os
 from io import StringIO
@@ -257,6 +258,13 @@ with tab_eval:
     ]
     st.markdown("#### Import a test set")
     st.caption("Load an existing PromptBench JSON or JSONL dataset, or a CSV with id and prompt columns.")
+    st.download_button(
+        "Download CSV template",
+        "id,prompt,required phrases,forbidden phrases,minimum characters\\ncase-001,Example prompt,expected phrase,forbidden phrase,40\\n",
+        "promptbench-test-set-template.csv",
+        "text/csv",
+        key="download_case_template",
+    )
     dataset_file = st.file_uploader("Choose a test set", type=["json", "jsonl", "csv"], key="case_dataset_upload")
     if dataset_file is not None and st.button("Import test cases", key="import_case_dataset"):
         try:
@@ -273,6 +281,40 @@ with tab_eval:
                        "required phrases":st.column_config.TextColumn("Required phrases"),
                        "forbidden phrases":st.column_config.TextColumn("Forbidden phrases"),
                        "minimum characters":st.column_config.NumberColumn("Minimum characters",min_value=0,step=1)})
+    try:
+        export_cases = build_cases(case_rows)
+    except ValueError as exc:
+        st.warning(f"Fix the test set before exporting: {exc}")
+    else:
+        json_cases = [{"id": item.id, "prompt": item.prompt, "checks": item.checks} for item in export_cases]
+        st.download_button(
+            "Export test set as JSON",
+            json.dumps(json_cases, indent=2, ensure_ascii=False),
+            "promptbench-test-set.json",
+            "application/json",
+            key="export_cases_json",
+        )
+        csv_buffer = StringIO()
+        writer = csv.DictWriter(
+            csv_buffer,
+            fieldnames=["id", "prompt", "required phrases", "forbidden phrases", "minimum characters"],
+        )
+        writer.writeheader()
+        for item in export_cases:
+            writer.writerow({
+                "id": item.id,
+                "prompt": item.prompt,
+                "required phrases": ", ".join(item.checks.get("must_contain", [])),
+                "forbidden phrases": ", ".join(item.checks.get("must_not_contain", [])),
+                "minimum characters": item.checks.get("min_chars"),
+            })
+        st.download_button(
+            "Export test set as CSV",
+            csv_buffer.getvalue(),
+            "promptbench-test-set.csv",
+            "text/csv",
+            key="export_cases_csv",
+        )
     active_workspace_id = st.session_state.get("selected_workspace_id")
     if workspace_store is not None and active_workspace_id:
         if st.button("Save test cases to project", key="save_workspace_cases"):
