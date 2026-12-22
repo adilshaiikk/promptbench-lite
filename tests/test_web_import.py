@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from promptbench.web_import import parse_case_upload
+from promptbench.web_import import parse_case_upload, parse_output_upload
 
 
 def test_imports_promptbench_json_cases_and_check_fields():
@@ -47,3 +47,41 @@ def test_rejects_invalid_dataset_uploads(content, filename, message):
 def test_rejects_duplicate_case_ids():
     with pytest.raises(ValueError, match="must be unique"):
         parse_case_upload(b'[{"id":"same","prompt":"A"},{"id":"same","prompt":"B"}]', "cases.json")
+
+
+def test_imports_cli_jsonl_and_csv_model_outputs():
+    jsonl = b'{"id":"one","output":"First response"}\\n{"id":"two","output":"Second response"}\\n'
+    assert parse_output_upload(jsonl, "outputs.jsonl") == [
+        {"id": "one", "output": "First response"},
+        {"id": "two", "output": "Second response"},
+    ]
+
+    csv_data = b"id,output\\ncase-1,CSV response\\n"
+    assert parse_output_upload(csv_data, "outputs.csv") == [
+        {"id": "case-1", "output": "CSV response"},
+    ]
+
+
+def test_imports_json_output_maps_and_response_alias():
+    assert parse_output_upload(b'{"case-1":"Answer"}', "outputs.json") == [
+        {"id": "case-1", "output": "Answer"},
+    ]
+    assert parse_output_upload(b'[{"id":"case-2","response":"Alternate field"}]', "outputs.json") == [
+        {"id": "case-2", "output": "Alternate field"},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("content", "filename", "message"),
+    [
+        (b'[{"output":"missing id"}]', "outputs.json", "needs an id"),
+        (b'[{"id":"case-1"}]', "outputs.json", "needs an output field"),
+        (b'[{"id":"case-1","output":3}]', "outputs.json", "must be text"),
+        (b'[{"id":"same","output":"A"},{"id":"same","output":"B"}]', "outputs.json", "must be unique"),
+        (b'[]', "outputs.json", "no responses"),
+        (b'[]', "outputs.txt", "Use a .json"),
+    ],
+)
+def test_rejects_invalid_model_output_uploads(content, filename, message):
+    with pytest.raises(ValueError, match=message):
+        parse_output_upload(content, filename)
