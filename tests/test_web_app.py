@@ -12,6 +12,10 @@ def test_web_app_renders_and_builtin_failure_test_passes():
 
     assert not app.exception
     assert any("PromptBench Lite" in title.value for title in app.title)
+    download_labels = {button.label for button in app.get("download_button")}
+    assert "Download CSV template" in download_labels
+    assert "Export test set as JSON" in download_labels
+    assert "Export test set as CSV" in download_labels
 
     self_test = next(button for button in app.button if button.label == "Run built-in failure-detection test")
     self_test.click().run()
