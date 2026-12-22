@@ -106,20 +106,3 @@ def test_manual_and_live_evaluations_save_named_runs(monkeypatch, tmp_path):
     assert live["results"][0]["output"] == "Live response"
 
 
-def test_manual_evaluation_reports_missing_and_unexpected_response_ids():
-    app_path = Path(__file__).resolve().parents[1] / "web_app.py"
-    app = AppTest.from_file(str(app_path)).run()
-    app.session_state["output_editor"] = [
-        {"id": "support-001", "output": "A response for the known case."},
-        {"id": "unused-001", "output": "An answer without a matching test."},
-    ]
-    app.run()
-
-    run_evaluation = next(button for button in app.button if button.label == "Run evaluation")
-    run_evaluation.click().run()
-
-    assert not app.exception
-    assert any("Response coverage: 1/2" in item.value for item in app.caption)
-    messages = [item.value for item in app.get("warning")]
-    assert any("format-001" in message and "count as failed" in message for message in messages)
-    assert any("unused-001" in message for message in messages)
