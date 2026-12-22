@@ -62,3 +62,40 @@ def test_manual_evaluation_outcome_chart_renders():
     assert not app.exception
     assert any(metric.label == "Pass rate" for metric in app.metric)
     assert any(item.value == "Case outcomes" for item in app.caption)
+
+
+def test_manual_and_live_evaluations_save_named_runs(monkeypatch, tmp_path):
+    monkeypatch.setenv("PROMPTBENCH_DB_PATH", str(tmp_path / "workspace.sqlite3"))
+    store = WorkspaceStore()
+    project = store.create_workspace("Saved evaluations")
+
+    app_path = Path(__file__).resolve().parents[1] / "web_app.py"
+    app = AppTest.from_file(str(app_path)).run()
+    run_evaluation = next(button for button in app.button if button.label == "Run evaluation")
+    run_evaluation.click().run()
+    assert not app.exception
+
+    manual_name = next(item for item in app.text_input if item.label == "Evaluation name")
+    manual_name.set_value("Candidate prompt").run()
+    save_manual = next(button for button in app.button if button.label == "Save this evaluation to project history")
+    save_manual.click().run()
+    assert not app.exception
+
+    app.session_state["live_results"] = [EvaluationResult("case-1", True, (), "Live response")]
+    app.session_state["live_summary"] = {"total": 1, "passed": 1, "failed": 0, "pass_rate": 1.0}
+    app.session_state["live_records"] = [{"id": "case-1", "output": "Live response"}]
+    app.session_state["live_provider_label"] = "openai · gpt-test"
+    app.run()
+
+    live_name = next(item for item in app.text_input if item.label == "Evaluation name" and item.key == "live_run_name")
+    live_name.set_value("Provider baseline").run()
+    save_live = next(button for button in app.button if button.label == "Save live evaluation to project history")
+    save_live.click().run()
+    assert not app.exception
+
+    history = store.list_runs(project["id"])
+    assert {item["run_name"] for item in history} == {"Candidate prompt", "Provider baseline"}
+    live = next(store.get_run(item["id"]) for item in history if item["run_name"] == "Provider baseline")
+    assert live["provider"] == "openai"
+    assert live["model"] == "gpt-test"
+    assert live["results"][0]["output"] == "Live response"
