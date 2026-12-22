@@ -143,6 +143,43 @@ def render_outcome_chart(summary):
     st.altair_chart(_polish_chart(chart, 180), use_container_width=True, theme=None)
 
 
+def summarize_failure_reasons(results):
+    """Count repeated failure messages and the distinct cases affected by each."""
+    counts = {}
+    affected = {}
+    for result in results:
+        for reason in set(result.failures):
+            counts[reason] = counts.get(reason, 0) + 1
+            affected[reason] = affected.get(reason, 0) + 1
+    return [
+        {"Failure reason": reason, "Occurrences": count, "Affected cases": affected[reason]}
+        for reason, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    ]
+
+
+def render_failure_reasons(results):
+    data = summarize_failure_reasons(results)
+    if not data:
+        return
+    st.caption("Failure reasons")
+    chart = alt.Chart(alt.Data(values=data)).mark_bar(
+        color="#dc5b64", cornerRadiusEnd=5, height=20
+    ).encode(
+        x=alt.X("Occurrences:Q", title="Failed checks", axis=alt.Axis(tickMinStep=1)),
+        y=alt.Y("Failure reason:N", sort="-x", title=None, axis=alt.Axis(labelLimit=320)),
+        tooltip=[
+            alt.Tooltip("Failure reason:N"),
+            alt.Tooltip("Occurrences:Q", title="Failed checks"),
+            alt.Tooltip("Affected cases:Q"),
+        ],
+    )
+    st.altair_chart(
+        _polish_chart(chart, min(340, max(90, 42 * len(data)))),
+        use_container_width=True,
+        theme=None,
+    )
+
+
 def render_comparison_chart(baseline_rate: float, candidate_rate: float):
     data = [
         {"Version": "Baseline", "Pass rate": baseline_rate},
@@ -241,6 +278,7 @@ if st.button("Run built-in failure-detection test", key="self_test"):
 
 if "self_test_results" in st.session_state:
     st.subheader("Built-in failure-detection test")
+    render_failure_reasons(st.session_state["self_test_results"])
     st.dataframe(result_rows(st.session_state["self_test_results"]), use_container_width=True, hide_index=True)
     if st.session_state["self_test_passed"]:
         st.success("Self-test passed: both deliberately bad responses were correctly rejected.")
@@ -402,6 +440,7 @@ with tab_eval:
             for message in output_coverage_messages(coverage):
                 st.warning(message)
         render_outcome_chart(summary)
+        render_failure_reasons(st.session_state["last_results"])
         st.dataframe(result_rows(st.session_state["last_results"]), use_container_width=True, hide_index=True)
         payload = {"summary":summary,"response_coverage":st.session_state.get("last_coverage", {}),"results":[r.to_dict() for r in st.session_state["last_results"]]}
         st.download_button("Download JSON report", json.dumps(payload, indent=2), "promptbench-report.json", "application/json")
@@ -472,6 +511,7 @@ with tab_generate:
         d.metric("Pass rate", f'{summary["pass_rate"]:.0%}')
         st.caption("Case outcomes")
         render_outcome_chart(summary)
+        render_failure_reasons(st.session_state["live_results"])
         st.dataframe(result_rows(st.session_state["live_results"]), use_container_width=True, hide_index=True)
         report = {"provider": st.session_state["live_provider_label"], "summary": summary,
                   "results": [item.to_dict() for item in st.session_state["live_results"]],
