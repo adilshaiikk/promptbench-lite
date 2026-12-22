@@ -71,7 +71,7 @@ jobs:
             adb shell dumpsys activity activities | grep -Fq 'dev.promptbench.lite/.MainActivity'
             adb shell pm clear dev.promptbench.lite
             cd android && sh gradlew connectedDebugAndroidTest
-      - name: Upload debug APK and unsigned release bundle
+      - name: Upload Android debug APK and release AAB
         uses: actions/upload-artifact@v4
         with:
           name: promptbench-lite-android-builds
