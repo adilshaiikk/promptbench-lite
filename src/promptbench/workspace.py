@@ -186,3 +186,89 @@ class WorkspaceStore:
         data["summary"] = json.loads(data.pop("summary_json"))
         data["results"] = json.loads(data.pop("results_json"))
         return data
+
+    def export_workspace(self, workspace_id: str) -> dict[str, Any]:
+        """Return a portable versioned project backup, including saved run details."""
+        project = self.get_workspace(workspace_id)
+        if project is None:
+            raise ValueError("Project not found.")
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT id, run_name, provider, model, created_at, summary_json, results_json
+                   FROM evaluation_runs WHERE workspace_id = ? ORDER BY created_at, id""",
+                (workspace_id,),
+            ).fetchall()
+        return {
+            "format": "promptbench-project",
+            "version": 1,
+            "project": {"name": project["name"]},
+            "test_cases": [
+                {"id": case.id, "prompt": case.prompt, "checks": case.checks, "tags": list(case.tags)}
+                for case in self.load_cases(workspace_id)
+            ],
+            "runs": [
+                {"run_name": row["run_name"], "provider": row["provider"], "model": row["model"],
+                 "created_at": row["created_at"], "summary": json.loads(row["summary_json"]),
+                 "results": json.loads(row["results_json"])}
+                for row in rows
+            ],
+        }
+
+    def import_workspace(self, payload: dict[str, Any], name: str | None = None) -> dict[str, Any]:
+        """Restore a backup as a new project, leaving all existing projects untouched."""
+        try:
+            if not isinstance(payload, dict) or payload.get("format") != "promptbench-project":
+                raise ValueError("This file is not a PromptBench project backup.")
+            if payload.get("version") != 1:
+                raise ValueError("This project backup version is not supported.")
+            project_data = payload.get("project")
+            cases_data, runs_data = payload.get("test_cases"), payload.get("runs")
+            if not isinstance(project_data, dict) or not isinstance(cases_data, list) or not isinstance(runs_data, list):
+                raise ValueError("The project backup has an invalid structure.")
+            project_name = name or project_data.get("name")
+            if not isinstance(project_name, str):
+                raise ValueError("The project backup is missing its name.")
+            cases = []
+            seen_ids = set()
+            for item in cases_data:
+                if not isinstance(item, dict):
+                    raise ValueError("A test case in the backup is invalid.")
+                case_id, prompt = item.get("id"), item.get("prompt")
+                checks, tags = item.get("checks", {}), item.get("tags", [])
+                if not isinstance(case_id, str) or not case_id.strip() or not isinstance(prompt, str) or not prompt.strip():
+                    raise ValueError("Each backed up test case needs an ID and prompt.")
+                if case_id in seen_ids or not isinstance(checks, dict) or not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+                    raise ValueError("The project backup contains invalid or duplicate test cases.")
+                seen_ids.add(case_id)
+                cases.append(TestCase(case_id, prompt, checks, tuple(tags)))
+            if not cases:
+                raise ValueError("The project backup must include at least one test case.")
+            for run in runs_data:
+                if (not isinstance(run, dict) or not isinstance(run.get("summary"), dict)
+                    or not isinstance(run.get("results"), list)
+                    or not isinstance(run.get("run_name"), str)):
+                    raise ValueError("The project backup contains an invalid evaluation run.")
+        except (AttributeError, TypeError) as exc:
+            raise ValueError("The project backup has an invalid structure.") from exc
+
+        project = self.create_workspace(project_name)
+        try:
+            self.save_cases(project["id"], cases)
+            for run in runs_data:
+                with self._connect() as db:
+                    db.execute(
+                        """INSERT INTO evaluation_runs
+                           (id, workspace_id, run_name, provider, model, created_at, summary_json, results_json)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (uuid.uuid4().hex, project["id"], run["run_name"],
+                         run.get("provider") if isinstance(run.get("provider"), str) else None,
+                         run.get("model") if isinstance(run.get("model"), str) else None,
+                         run.get("created_at") if isinstance(run.get("created_at"), str) else _now(),
+                         json.dumps(run["summary"], ensure_ascii=False),
+                         json.dumps(run["results"], ensure_ascii=False)),
+                    )
+            return project
+        except Exception:
+            with self._connect() as db:
+                db.execute("DELETE FROM workspaces WHERE id = ?", (project["id"],))
+            raise
