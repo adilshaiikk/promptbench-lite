@@ -12,7 +12,7 @@ import streamlit as st
 from promptbench.core import TestCase, evaluate_all, compare_results, summarize
 from promptbench.providers import ProviderError, generate_outputs
 from promptbench.workspace import WorkspaceStore
-from promptbench.web_import import parse_case_upload, parse_output_upload
+from promptbench.web_import import assess_output_coverage, output_coverage_messages, parse_case_upload, parse_output_upload
 
 st.set_page_config(page_title="PromptBench Lite", page_icon="🧪", layout="wide")
 
@@ -376,10 +376,12 @@ with tab_eval:
                     if key in outputs:
                         raise ValueError(f"Duplicate output ID: {key}")
                     outputs[key] = value
+            coverage = assess_output_coverage([case.id for case in cases], list(outputs))
             results = evaluate_all(cases, outputs)
             summary = summarize(results)
             st.session_state["last_results"] = results
             st.session_state["last_summary"] = summary
+            st.session_state["last_coverage"] = coverage
             st.success("Evaluation completed.")
         except (ValueError, TypeError) as exc:
             st.error(str(exc))
@@ -394,9 +396,14 @@ with tab_eval:
         c.metric("Failed", summary["failed"])
         d.metric("Pass rate", f'{summary["pass_rate"]:.0%}')
         st.caption("Case outcomes")
+        coverage = st.session_state.get("last_coverage", {})
+        if coverage:
+            st.caption(f'Response coverage: {coverage["matched"]}/{coverage["expected"]} test cases matched.')
+            for message in output_coverage_messages(coverage):
+                st.warning(message)
         render_outcome_chart(summary)
         st.dataframe(result_rows(st.session_state["last_results"]), use_container_width=True, hide_index=True)
-        payload = {"summary":summary,"results":[r.to_dict() for r in st.session_state["last_results"]]}
+        payload = {"summary":summary,"response_coverage":st.session_state.get("last_coverage", {}),"results":[r.to_dict() for r in st.session_state["last_results"]]}
         st.download_button("Download JSON report", json.dumps(payload, indent=2), "promptbench-report.json", "application/json")
         csv_buffer = StringIO()
         import csv

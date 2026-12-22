@@ -153,3 +153,27 @@ def parse_output_upload(content: bytes, filename: str) -> list[dict[str, str]]:
     if len(set(ids)) != len(ids):
         raise ValueError("Every response ID in the file must be unique.")
     return rows
+
+
+def assess_output_coverage(expected_ids: list[str], output_ids: list[str]) -> dict[str, Any]:
+    """Report missing and unknown response IDs without hiding partial evaluations."""
+    expected = {str(case_id).strip() for case_id in expected_ids if str(case_id).strip()}
+    actual = {str(output_id).strip() for output_id in output_ids if str(output_id).strip()}
+    return {
+        "expected": len(expected),
+        "matched": len(expected & actual),
+        "missing": sorted(expected - actual),
+        "unexpected": sorted(actual - expected),
+    }
+
+
+def output_coverage_messages(coverage: dict[str, Any]) -> list[str]:
+    """Create concise UI messages for incomplete or extra response IDs."""
+    messages = []
+    if coverage.get("missing"):
+        messages.append(
+            f'Missing responses for test IDs: {", ".join(coverage["missing"])}. These cases count as failed.'
+        )
+    if coverage.get("unexpected"):
+        messages.append(f'Unused response IDs: {", ".join(coverage["unexpected"])}.')
+    return messages
