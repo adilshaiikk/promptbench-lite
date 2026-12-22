@@ -268,6 +268,8 @@ with tab_eval:
         b.metric("Passed", summary["passed"])
         c.metric("Failed", summary["failed"])
         d.metric("Pass rate", f'{summary["pass_rate"]:.0%}')
+        st.caption("Case outcomes")
+        st.bar_chart([{"Outcome": "Passed", "Test cases": summary["passed"]}, {"Outcome": "Failed", "Test cases": summary["failed"]}], x="Outcome", y="Test cases", height=180)
         st.dataframe(result_rows(st.session_state["last_results"]), use_container_width=True, hide_index=True)
         payload = {"summary":summary,"results":[r.to_dict() for r in st.session_state["last_results"]]}
         st.download_button("Download JSON report", json.dumps(payload, indent=2), "promptbench-report.json", "application/json")
@@ -335,6 +337,8 @@ with tab_generate:
         a.metric("Test cases", summary["total"])
         b.metric("Passed", summary["passed"])
         d.metric("Pass rate", f'{summary["pass_rate"]:.0%}')
+        st.caption("Case outcomes")
+        st.bar_chart([{"Outcome": "Passed", "Test cases": summary["passed"]}, {"Outcome": "Failed", "Test cases": summary["failed"]}], x="Outcome", y="Test cases", height=180)
         st.dataframe(result_rows(st.session_state["live_results"]), use_container_width=True, hide_index=True)
         report = {"provider": st.session_state["live_provider_label"], "summary": summary,
                   "results": [item.to_dict() for item in st.session_state["live_results"]],
