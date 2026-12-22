@@ -38,3 +38,16 @@ def test_saved_run_details_are_available_in_workspace(monkeypatch, tmp_path):
     assert not app.exception
     assert any(item.label == "Open saved evaluation" for item in app.selectbox)
     assert any(item.label == "Download saved run report" for item in app.get("download_button"))
+
+    assert any("Pass rate across saved evaluations" in item.value for item in app.caption)
+
+
+def test_prompt_version_comparison_renders_visualization():
+    app_path = Path(__file__).resolve().parents[1] / "web_app.py"
+    app = AppTest.from_file(str(app_path)).run()
+    compare = next(button for button in app.button if button.label == "Compare prompt versions")
+    compare.click().run()
+
+    assert not app.exception
+    assert any(metric.label == "Baseline pass rate" for metric in app.metric)
+    assert any(metric.label == "Candidate pass rate" for metric in app.metric)
