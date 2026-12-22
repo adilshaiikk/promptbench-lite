@@ -144,8 +144,24 @@ with st.sidebar:
                     st.rerun()
                 else:
                     st.info("This project has no saved test cases yet.")
+            with st.expander("Project backup"):
+                backup = workspace_store.export_workspace(selected_workspace_id)
+                st.download_button("Download project backup", json.dumps(backup, indent=2, ensure_ascii=False), f"promptbench-{workspace_labels[selected_workspace_id].replace(' ', '-')}-backup.json", "application/json", key="download_project_backup")
+                st.caption("Includes test cases and saved evaluation results. Store the file somewhere safe; hosted project storage may reset.")
         else:
             st.caption("Create a project to save test cases and evaluation history.")
+        with st.expander("Restore project backup"):
+            backup_file = st.file_uploader("Choose a PromptBench backup (.json)", type=["json"], key="project_backup_upload")
+            restored_name = st.text_input("Restored project name (optional)", max_chars=80, key="restored_project_name")
+            if backup_file is not None and st.button("Restore as new project", key="restore_project_backup"):
+                try:
+                    payload = json.loads(backup_file.getvalue().decode("utf-8"))
+                    restored = workspace_store.import_workspace(payload, restored_name.strip() or None)
+                    st.session_state["selected_workspace_id"] = restored["id"]
+                    st.success(f"Restored {restored['name']} with its saved test cases and history.")
+                    st.rerun()
+                except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    st.error(f"Could not restore project: {exc}")
     st.caption("Web app preview · live generation · package release remains v0.7.0")
 
 if st.button("Run built-in failure-detection test", key="self_test"):

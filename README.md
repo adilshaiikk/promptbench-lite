@@ -159,6 +159,8 @@ streamlit run web_app.py
 
 The web interface supports required/forbidden phrase checks, minimum response length, evaluation summaries, and JSON/CSV exports. It includes a **Run built-in failure-detection test** button and a **Live generation** tab for OpenAI, Anthropic, and Gemini. Enter a provider API key for the current session, select a model, and generate/evaluate outputs against the test set. Prompts are sent to the selected provider and may incur charges; do not submit confidential data. Keys are used temporarily for the request and are not written to reports or repository files. Semantic judging remains available through the CLI. A passing deterministic check is not proof of factual correctness or safety.
 
+Project workspaces have **Download project backup** and **Restore project backup** controls. A backup is a versioned JSON file containing the project's test cases and full saved evaluation history. Restore creates a new project and leaves existing projects unchanged. Keep a copy somewhere safe: this is especially useful on hosts with ephemeral storage.
+
 ### Deploy a public demo
 
 A Render Blueprint is included at `render.yaml`. To deploy it, connect the GitHub repository to Render and create a new Blueprint Instance; Render will read the service configuration from that file. The service installs `requirements.txt`, runs the Streamlit app, and uses Streamlit's health endpoint. The free instance may sleep when idle and cold starts can take time.
