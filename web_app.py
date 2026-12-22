@@ -14,6 +14,7 @@ from promptbench.providers import ProviderError, generate_outputs
 from promptbench.workspace import WorkspaceStore
 from promptbench.web_import import assess_output_coverage, output_coverage_messages, parse_case_upload, parse_output_upload
 from promptbench.web_analytics import summarize_failure_reasons
+from promptbench.web_reports import build_html_report
 
 st.set_page_config(page_title="PromptBench Lite", page_icon="🧪", layout="wide")
 
@@ -437,6 +438,13 @@ with tab_eval:
         writer.writeheader()
         writer.writerows(result_rows(st.session_state["last_results"]))
         st.download_button("Download CSV report", csv_buffer.getvalue(), "promptbench-report.csv", "text/csv")
+        st.download_button(
+            "Download HTML report",
+            build_html_report(st.session_state["last_results"]),
+            "promptbench-report.html",
+            "text/html",
+            key="download_manual_html_report",
+        )
 
         if workspace_store is not None and st.session_state.get("selected_workspace_id"):
             manual_run_name = st.text_input("Evaluation name", value="Manual evaluation", key="manual_run_name")
@@ -504,6 +512,18 @@ with tab_generate:
                   "results": [item.to_dict() for item in st.session_state["live_results"]],
                   "generation_metrics": st.session_state["live_records"]}
         st.download_button("Download live evaluation report", json.dumps(report, indent=2), "promptbench-live-report.json", "application/json")
+        provider, _, model = st.session_state["live_provider_label"].partition(" · ")
+        st.download_button(
+            "Download live HTML report",
+            build_html_report(
+                st.session_state["live_results"],
+                "PromptBench Lite live evaluation report",
+                {"Provider": provider, "Model": model},
+            ),
+            "promptbench-live-report.html",
+            "text/html",
+            key="download_live_html_report",
+        )
 
         if workspace_store is not None and st.session_state.get("selected_workspace_id"):
             live_run_name = st.text_input("Evaluation name", value="Live evaluation", key="live_run_name")
