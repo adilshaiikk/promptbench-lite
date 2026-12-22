@@ -5,6 +5,7 @@ import json
 import os
 from io import StringIO
 
+import altair as alt
 import streamlit as st
 
 from promptbench.core import TestCase, evaluate_all, compare_results, summarize
@@ -108,6 +109,64 @@ def result_rows(results):
         "Failures": " | ".join(item.failures) if item.failures else "—",
         "Output": item.output or "",
     } for item in results]
+
+
+def _polish_chart(chart, height: int = 200):
+    return (
+        chart.properties(height=height)
+        .configure(background="white")
+        .configure_view(fill="white", strokeOpacity=0)
+        .configure_axis(
+            labelColor="#667085",
+            titleColor="#667085",
+            gridColor="#edf0f5",
+            domainColor="#dfe3ed",
+            tickColor="#dfe3ed",
+        )
+    )
+
+
+def render_outcome_chart(summary):
+    data = [
+        {"Outcome": "Passed", "Count": int(summary.get("passed", 0))},
+        {"Outcome": "Failed", "Count": int(summary.get("failed", 0))},
+    ]
+    chart = alt.Chart(alt.Data(values=data)).mark_bar(size=48, cornerRadiusEnd=6).encode(
+        x=alt.X("Outcome:N", sort=["Passed", "Failed"], title=None, axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("Count:Q", title="Test cases", scale=alt.Scale(domain=[0, max(int(summary.get("total", 0)), 1)]),
+                axis=alt.Axis(tickMinStep=1)),
+        color=alt.Color("Outcome:N", scale=alt.Scale(domain=["Passed", "Failed"], range=["#22a06b", "#dc5b64"]), legend=None),
+        tooltip=[alt.Tooltip("Outcome:N"), alt.Tooltip("Count:Q", title="Test cases")],
+    )
+    st.altair_chart(_polish_chart(chart, 180), use_container_width=True, theme=None)
+
+
+def render_comparison_chart(baseline_rate: float, candidate_rate: float):
+    data = [
+        {"Version": "Baseline", "Pass rate": baseline_rate},
+        {"Version": "Candidate", "Pass rate": candidate_rate},
+    ]
+    chart = alt.Chart(alt.Data(values=data)).mark_bar(size=56, cornerRadiusEnd=6).encode(
+        x=alt.X("Version:N", sort=["Baseline", "Candidate"], title=None, axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("Pass rate:Q", title="Pass rate", scale=alt.Scale(domain=[0, 1]),
+                axis=alt.Axis(format=".0%", tickCount=5)),
+        color=alt.Color("Version:N", scale=alt.Scale(domain=["Baseline", "Candidate"], range=["#8b7cf6", "#6657e8"]), legend=None),
+        tooltip=[alt.Tooltip("Version:N"), alt.Tooltip("Pass rate:Q", format=".0%")],
+    )
+    st.altair_chart(_polish_chart(chart, 220), use_container_width=True, theme=None)
+
+
+def render_pass_rate_trend(data):
+    chart = alt.Chart(alt.Data(values=data)).mark_line(
+        color="#6657e8", strokeWidth=3,
+        point=alt.OverlayMarkDef(filled=True, color="#6657e8", size=65),
+    ).encode(
+        x=alt.X("Run:N", title=None, axis=alt.Axis(labelAngle=-20, labelLimit=180)),
+        y=alt.Y("Pass rate:Q", title="Pass rate", scale=alt.Scale(domain=[0, 1]),
+                axis=alt.Axis(format=".0%", tickCount=5)),
+        tooltip=[alt.Tooltip("Run:N"), alt.Tooltip("Pass rate:Q", format=".0%")],
+    )
+    st.altair_chart(_polish_chart(chart, 200), use_container_width=True, theme=None)
 
 with st.sidebar:
     st.subheader("Quick guide")
@@ -214,7 +273,7 @@ with tab_eval:
             if history:
                 trend = [{"Run": f'{item["run_name"]} · {item["created_at"][:16].replace("T", " ")}', "Pass rate": float(item["summary"].get("pass_rate", 0))} for item in reversed(history)]
                 st.caption("Pass rate across saved evaluations")
-                st.line_chart(trend, x="Run", y="Pass rate", height=200)
+                render_pass_rate_trend(trend)
                 st.dataframe([{"Run": item["run_name"], "Date": item["created_at"], "Pass rate": f'{item["summary"].get("pass_rate", 0):.0%}', "Passed": item["summary"].get("passed", 0), "Failed": item["summary"].get("failed", 0)} for item in history], use_container_width=True, hide_index=True)
                 history_labels = {item["id"]: f'{item["run_name"]} · {item["created_at"][:19].replace("T", " ")}' for item in history}
                 chosen_run_id = st.selectbox("Open saved evaluation", list(history_labels), format_func=lambda item: history_labels[item], key="saved_run_picker")
@@ -269,7 +328,7 @@ with tab_eval:
         c.metric("Failed", summary["failed"])
         d.metric("Pass rate", f'{summary["pass_rate"]:.0%}')
         st.caption("Case outcomes")
-        st.bar_chart([{"Outcome": "Passed", "Test cases": summary["passed"]}, {"Outcome": "Failed", "Test cases": summary["failed"]}], x="Outcome", y="Test cases", height=180)
+        render_outcome_chart(summary)
         st.dataframe(result_rows(st.session_state["last_results"]), use_container_width=True, hide_index=True)
         payload = {"summary":summary,"results":[r.to_dict() for r in st.session_state["last_results"]]}
         st.download_button("Download JSON report", json.dumps(payload, indent=2), "promptbench-report.json", "application/json")
@@ -338,7 +397,7 @@ with tab_generate:
         b.metric("Passed", summary["passed"])
         d.metric("Pass rate", f'{summary["pass_rate"]:.0%}')
         st.caption("Case outcomes")
-        st.bar_chart([{"Outcome": "Passed", "Test cases": summary["passed"]}, {"Outcome": "Failed", "Test cases": summary["failed"]}], x="Outcome", y="Test cases", height=180)
+        render_outcome_chart(summary)
         st.dataframe(result_rows(st.session_state["live_results"]), use_container_width=True, hide_index=True)
         report = {"provider": st.session_state["live_provider_label"], "summary": summary,
                   "results": [item.to_dict() for item in st.session_state["live_results"]],
@@ -384,7 +443,7 @@ with tab_compare:
             x,y = st.columns(2)
             x.metric("Baseline pass rate", f'{left_summary["pass_rate"]:.0%}')
             y.metric("Candidate pass rate", f'{right_summary["pass_rate"]:.0%}', f'{right_summary["pass_rate"]-left_summary["pass_rate"]:+.0%}')
-            st.bar_chart([{"Version": "Baseline", "Pass rate": left_summary["pass_rate"]}, {"Version": "Candidate", "Pass rate": right_summary["pass_rate"]}], x="Version", y="Pass rate", height=220)
+            render_comparison_chart(left_summary["pass_rate"], right_summary["pass_rate"])
             st.dataframe([{"Test ID":r.id,"Baseline": "PASS" if r.baseline_passed else "FAIL",
                            "Candidate":"PASS" if r.candidate_passed else "FAIL","Result":r.winner.title()} for r in comparisons],
                          use_container_width=True, hide_index=True)
