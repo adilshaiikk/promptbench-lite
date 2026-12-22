@@ -2,6 +2,9 @@ from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
+from promptbench.core import EvaluationResult, TestCase
+from promptbench.workspace import WorkspaceStore
+
 
 def test_web_app_renders_and_builtin_failure_test_passes():
     app_path = Path(__file__).resolve().parents[1] / "web_app.py"
@@ -15,3 +18,23 @@ def test_web_app_renders_and_builtin_failure_test_passes():
 
     assert not app.exception
     assert any("Self-test passed" in item.value for item in app.success)
+
+
+def test_saved_run_details_are_available_in_workspace(monkeypatch, tmp_path):
+    monkeypatch.setenv("PROMPTBENCH_DB_PATH", str(tmp_path / "workspace.sqlite3"))
+    store = WorkspaceStore()
+    project = store.create_workspace("History test")
+    store.save_cases(project["id"], [TestCase("case-1", "Test prompt", {}, ())])
+    store.save_run(
+        project["id"],
+        "Baseline",
+        [EvaluationResult("case-1", True, (), "Saved response")],
+        {"total": 1, "passed": 1, "failed": 0, "pass_rate": 1.0},
+    )
+
+    app_path = Path(__file__).resolve().parents[1] / "web_app.py"
+    app = AppTest.from_file(str(app_path)).run()
+
+    assert not app.exception
+    assert any(item.label == "Open saved evaluation" for item in app.selectbox)
+    assert any(item.label == "Download saved run report" for item in app.get("download_button"))
