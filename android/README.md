@@ -26,4 +26,13 @@ The CI release bundle is unsigned unless all four signing secrets are configured
 
 Create a new upload keystore in Android Studio using **Build > Generate Signed Bundle / APK > Android App Bundle > Create new**. Keep the `.jks` file and passwords out of Git and this repository. Back up the keystore securely: losing it can prevent future uploads unless Play support resets the upload key. Convert the keystore file to base64 locally, then add the four values under **GitHub repository Settings > Secrets and variables > Actions**. Never paste private key material or passwords into an issue, PR, or chat. With no secrets configured, CI continues to produce an unsigned AAB. If only some signing secrets are configured, the signing setup fails instead of silently producing a release.
 
+On Windows PowerShell, encode the keystore locally with:
+
+```powershell
+$keystorePath = "C:\\secure\\promptbench-upload.jks"
+[Convert]::ToBase64String([IO.File]::ReadAllBytes($keystorePath))
+```
+
+Copy that command's output directly into the `ANDROID_KEYSTORE_BASE64` GitHub secret. Enter the three passwords/alias into their matching secrets. Do not paste any of these values into chat or commit them to the repository.
+
 For first publication, enroll in Play App Signing and let Google manage the app-signing key; use the local upload key for future AAB uploads. Verify the signed AAB, application ID, version code, target API, declarations, store assets, and Play Console pre-launch report before public release. Physical-device testing and Play Console review are still required.
