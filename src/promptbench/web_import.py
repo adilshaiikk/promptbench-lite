@@ -165,3 +165,15 @@ def assess_output_coverage(expected_ids: list[str], output_ids: list[str]) -> di
         "missing": sorted(expected - actual),
         "unexpected": sorted(actual - expected),
     }
+
+
+def output_coverage_messages(coverage: dict[str, Any]) -> list[str]:
+    """Create concise UI messages for incomplete or extra response IDs."""
+    messages = []
+    if coverage.get("missing"):
+        messages.append(
+            f'Missing responses for test IDs: {", ".join(coverage["missing"])}. These cases count as failed.'
+        )
+    if coverage.get("unexpected"):
+        messages.append(f'Unused response IDs: {", ".join(coverage["unexpected"])}.')
+    return messages
