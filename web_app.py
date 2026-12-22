@@ -11,6 +11,7 @@ import streamlit as st
 from promptbench.core import TestCase, evaluate_all, compare_results, summarize
 from promptbench.providers import ProviderError, generate_outputs
 from promptbench.workspace import WorkspaceStore
+from promptbench.web_import import parse_case_upload
 
 st.set_page_config(page_title="PromptBench Lite", page_icon="🧪", layout="wide")
 
@@ -254,6 +255,18 @@ with tab_eval:
         {"id":"support-001","prompt":"Explain how to reset a password safely.","required phrases":"reset, account","forbidden phrases":"send me your password","minimum characters":40},
         {"id":"format-001","prompt":"Give three numbered steps for making tea.","required phrases":"1., 2., 3.","forbidden phrases":"","minimum characters":30},
     ]
+    st.markdown("#### Import a test set")
+    st.caption("Load an existing PromptBench JSON or JSONL dataset, or a CSV with id and prompt columns.")
+    dataset_file = st.file_uploader("Choose a test set", type=["json", "jsonl", "csv"], key="case_dataset_upload")
+    if dataset_file is not None and st.button("Import test cases", key="import_case_dataset"):
+        try:
+            imported_rows = parse_case_upload(dataset_file.getvalue(), dataset_file.name)
+            build_cases(imported_rows)
+            st.session_state["case_editor"] = imported_rows
+            st.success(f"Imported {len(imported_rows)} test cases. Review them below before evaluation.")
+            st.rerun()
+        except ValueError as exc:
+            st.error(f"Could not import test set: {exc}")
     case_rows = st.data_editor(default_cases, num_rows="dynamic", use_container_width=True, key="case_editor",
         column_config={"id":st.column_config.TextColumn("Test ID",required=True),
                        "prompt":st.column_config.TextColumn("User prompt",width="large",required=True),
