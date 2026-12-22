@@ -50,13 +50,13 @@ def test_rejects_duplicate_case_ids():
 
 
 def test_imports_cli_jsonl_and_csv_model_outputs():
-    jsonl = b'{"id":"one","output":"First response"}\\n{"id":"two","output":"Second response"}\\n'
+    jsonl = b'{"id":"one","output":"First response"}\n{"id":"two","output":"Second response"}\n'
     assert parse_output_upload(jsonl, "outputs.jsonl") == [
         {"id": "one", "output": "First response"},
         {"id": "two", "output": "Second response"},
     ]
 
-    csv_data = b"id,output\\ncase-1,CSV response\\n"
+    csv_data = b"id,output\ncase-1,CSV response\n"
     assert parse_output_upload(csv_data, "outputs.csv") == [
         {"id": "case-1", "output": "CSV response"},
     ]
