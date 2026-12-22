@@ -1,0 +1,94 @@
+"""Import test cases from PromptBench JSON, JSONL, and CSV datasets."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+from pathlib import Path
+from typing import Any
+
+
+def _phrases(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (list, tuple)):
+        return ", ".join(str(item).strip() for item in value if str(item).strip())
+    raise ValueError("Phrase checks must be text or a list of text values.")
+
+
+def _minimum(value: Any) -> Any:
+    if value is None or value == "":
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Minimum characters must be a non-negative whole number.") from exc
+    if parsed < 0 or str(value).strip() not in {str(parsed), f"{parsed}.0"}:
+        raise ValueError("Minimum characters must be a non-negative whole number.")
+    return parsed
+
+
+def _case_row(item: Any, index: int) -> dict[str, Any]:
+    if not isinstance(item, dict):
+        raise ValueError(f"Test case {index} must be a JSON object.")
+    checks = item.get("checks") or {}
+    if not isinstance(checks, dict):
+        raise ValueError(f"Checks for test case {index} must be a JSON object.")
+    case_id = str(item.get("id", "")).strip()
+    prompt = str(item.get("prompt", "")).strip()
+    if not case_id or not prompt:
+        raise ValueError(f"Test case {index} needs both an id and a prompt.")
+    required = item.get("required phrases", item.get("required_phrases", checks.get("must_contain", [])))
+    forbidden = item.get("forbidden phrases", item.get("forbidden_phrases", checks.get("must_not_contain", [])))
+    minimum = item.get("minimum characters", item.get("minimum_characters", checks.get("min_chars")))
+    return {
+        "id": case_id,
+        "prompt": prompt,
+        "required phrases": _phrases(required),
+        "forbidden phrases": _phrases(forbidden),
+        "minimum characters": _minimum(minimum),
+    }
+
+
+def parse_case_upload(content: bytes, filename: str) -> list[dict[str, Any]]:
+    """Parse and normalize a JSON array, JSONL file, or CSV into editor rows."""
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError("The dataset must be a UTF-8 text file.") from exc
+    suffix = Path(filename).suffix.lower()
+    if suffix == ".json":
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid JSON dataset: {exc.msg}.") from exc
+        items = payload if isinstance(payload, list) else payload.get("cases") if isinstance(payload, dict) else None
+        if not isinstance(items, list):
+            raise ValueError("JSON dataset must be an array of cases or an object with a 'cases' array.")
+    elif suffix == ".jsonl":
+        items = []
+        for line_number, line in enumerate(text.splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                items.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"Invalid JSON on line {line_number}: {exc.msg}.") from exc
+    elif suffix == ".csv":
+        try:
+            items = list(csv.DictReader(io.StringIO(text)))
+        except csv.Error as exc:
+            raise ValueError(f"Invalid CSV dataset: {exc}.") from exc
+        if not items:
+            raise ValueError("CSV dataset has no case rows.")
+    else:
+        raise ValueError("Use a .json, .jsonl, or .csv dataset.")
+    if not items:
+        raise ValueError("Dataset has no test cases.")
+    rows = [_case_row(item, index) for index, item in enumerate(items, 1)]
+    ids = [row["id"] for row in rows]
+    if len(set(ids)) != len(ids):
+        raise ValueError("Every test case ID in the dataset must be unique.")
+    return rows
