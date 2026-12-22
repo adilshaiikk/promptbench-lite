@@ -340,9 +340,10 @@ with tab_eval:
         st.download_button("Download CSV report", csv_buffer.getvalue(), "promptbench-report.csv", "text/csv")
 
         if workspace_store is not None and st.session_state.get("selected_workspace_id"):
+            manual_run_name = st.text_input("Evaluation name", value="Manual evaluation", key="manual_run_name")
             if st.button("Save this evaluation to project history", key="save_eval_run"):
                 try:
-                    saved_run = workspace_store.save_run(st.session_state["selected_workspace_id"], "Manual evaluation", st.session_state["last_results"], summary)
+                    saved_run = workspace_store.save_run(st.session_state["selected_workspace_id"], manual_run_name, st.session_state["last_results"], summary)
                     st.success(f"Saved evaluation run {saved_run['id'][:8]}.")
                 except ValueError as exc:
                     st.error(str(exc))
@@ -403,6 +404,23 @@ with tab_generate:
                   "results": [item.to_dict() for item in st.session_state["live_results"]],
                   "generation_metrics": st.session_state["live_records"]}
         st.download_button("Download live evaluation report", json.dumps(report, indent=2), "promptbench-live-report.json", "application/json")
+
+        if workspace_store is not None and st.session_state.get("selected_workspace_id"):
+            live_run_name = st.text_input("Evaluation name", value="Live evaluation", key="live_run_name")
+            if st.button("Save live evaluation to project history", key="save_live_eval_run"):
+                try:
+                    provider_name, model_name = st.session_state["live_provider_label"].split(" · ", 1)
+                    saved_run = workspace_store.save_run(
+                        st.session_state["selected_workspace_id"],
+                        live_run_name,
+                        st.session_state["live_results"],
+                        summary,
+                        provider_name,
+                        model_name,
+                    )
+                    st.success(f"Saved live evaluation run {saved_run['id'][:8]}.")
+                except (ValueError, TypeError) as exc:
+                    st.error(str(exc))
 
 with tab_compare:
     st.subheader("Compare two prompt versions")
