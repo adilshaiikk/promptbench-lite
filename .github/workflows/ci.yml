@@ -54,3 +54,19 @@ jobs:
         run: |
           python -m build
           python -m twine check dist/*
+
+  frontend-build:
+    name: AWS frontend build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Build static frontend
+        run: npm run build
