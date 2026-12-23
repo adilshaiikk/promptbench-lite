@@ -168,3 +168,25 @@ A Render Blueprint is included at `render.yaml`. To deploy it, connect the GitHu
 You can alternatively use [Streamlit Community Cloud](https://share.streamlit.io/): sign in with GitHub, create an app from this repository, select branch `main` and entrypoint `web_app.py`, then deploy.
 
 The deployed app includes project workspaces, saved test cases, evaluation history, manual deterministic evaluation, and a Live generation tab. SQLite data is stored at `.promptbench/workspace.sqlite3` by default; set `PROMPTBENCH_DB_PATH` to change the location. **Important:** Render's free service uses an ephemeral filesystem, so workspace data can be lost when the service is redeployed or restarted. Use a durable mounted disk or managed database before relying on it for important records. Live generation requires the user to provide a provider API key in the app and may incur charges. Do not enter confidential customer data into a public deployment. For private use, run the app locally or configure durable storage.
+
+## Hosted web workspace
+
+The React web workspace is hosted at https://promptbench-lite.amplify.app. It supports:
+
+- Editing, importing, and exporting test cases (JSON, JSONL, and CSV).
+- Importing and exporting model responses, plus portable workspace backups.
+- Browser-local deterministic checks for required and forbidden phrases, regular expressions, and response length.
+- JSON and CSV evaluation exports, run snapshots, and test-level score insights.
+- Optional Gemini response generation through the separate authenticated API service. The Gemini provider key must remain configured on the API server; it is never entered into the browser.
+
+The hosted browser workspace stores its project data in that browser's local storage. It does not currently provide account login, cloud synchronization, or shared team workspaces. Back up the workspace before clearing browser data or moving to another device.
+
+### Gemini API deployment configuration
+
+The optional FastAPI service is deployed separately. Configure these environment variables in the API host's private service settings:
+
+- `GEMINI_API_KEY`: Gemini API key used only by the server.
+- `PROMPTBENCH_ACCESS_TOKEN`: a separate, strong access token required by the web client.
+- `CORS_ALLOWED_ORIGINS`: comma-separated allowed frontend origins (optional; defaults include the hosted frontend and localhost Vite origin).
+
+Never place either secret in source control, the frontend bundle, or issue reports. The API exposes `GET /health` and authenticated `POST /v1/generate`; generation requests accept at most 10 cases each. The web client automatically batches larger test sets.
