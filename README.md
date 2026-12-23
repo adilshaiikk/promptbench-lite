@@ -174,9 +174,10 @@ The deployed app includes project workspaces, saved test cases, evaluation histo
 The React web workspace is hosted at https://promptbench-lite.amplify.app. It supports:
 
 - Editing, importing, and exporting test cases (JSON, JSONL, and CSV).
-- Importing and exporting model responses, plus portable workspace backups.
+- Importing and exporting model responses, plus portable workspace backups with a dedicated restore action.
+- Duplicating test cases, searching datasets, and clearing model responses when starting a fresh evaluation.
 - Browser-local deterministic checks for required and forbidden phrases, regular expressions, and response length.
-- JSON and CSV evaluation exports, run snapshots, and test-level score insights.
+- JSON and CSV evaluation exports, run snapshots, test-level score insights, and regression monitoring against the latest saved evaluation.
 - Free hosted text generation through the Pollinations legacy OpenAI-compatible endpoint. No API key or payment setup is required by the web client; the endpoint is third-party, rate-limited, and may change availability.
 
 The hosted browser workspace stores its project data in that browser's local storage. It does not currently provide account login, cloud synchronization, or shared team workspaces. Back up the workspace before clearing browser data or moving to another device. Generation sends prompt text to Pollinations, a third-party service; do not submit confidential or personal data.
