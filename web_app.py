@@ -77,6 +77,17 @@ p,li { line-height:1.58; }
 [data-testid="stMetricLabel"] { color:#778198; font-size:.78rem; font-weight:700; }
 [data-testid="stMetricValue"] { font-family:'Manrope',sans-serif; color:#202a45; font-size:1.8rem; font-weight:800; }
 [data-testid="stMetricDelta"] { font-weight:700; }
+[data-testid="stDataFrame"] table { font-size:.9rem; }
+[data-testid="stDataFrame"] th { background:#f7f8fc !important; color:#59647b !important; font-weight:750 !important; }
+[data-testid="stDataFrame"] td { color:#26324a; }
+[data-testid="stFileUploader"] { border-radius:12px; }
+[data-testid="stFileUploader"] section { background:#fff; border:1px dashed #cbd3e1; }
+[data-testid="stFileUploader"] section:hover { border-color:#8172f4; }
+[data-testid="stTabs"] [data-testid="stVerticalBlock"] { gap:1rem; }
+[data-testid="stForm"] { background:#fff; border:1px solid var(--pb-line); border-radius:14px; padding:16px; }
+[data-testid="stTextArea"] textarea { line-height:1.55; }
+[data-testid="stMarkdownContainer"] a { color:#5b4cda; text-decoration-thickness:1px; text-underline-offset:3px; }
+[data-testid="stMarkdownContainer"] a:hover { color:#3e31ae; }
 [data-testid="stDataFrame"],[data-testid="stDataEditor"] {
   border:1px solid var(--pb-line); border-radius:14px; overflow:hidden;
   background:#fff; box-shadow:0 3px 14px rgba(25,38,68,.035);
@@ -396,7 +407,7 @@ with tab_eval:
     st.caption("Load an existing PromptBench JSON or JSONL dataset, or a CSV with id and prompt columns.")
     st.download_button(
         "Download CSV template",
-        "id,prompt,required phrases,forbidden phrases,minimum characters\\ncase-001,Example prompt,expected phrase,forbidden phrase,40\\n",
+        "id,prompt,required phrases,forbidden phrases,minimum characters\ncase-001,Example prompt,expected phrase,forbidden phrase,40\n",
         "promptbench-test-set-template.csv",
         "text/csv",
         key="download_case_template",
