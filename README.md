@@ -177,13 +177,13 @@ The React web workspace is hosted at https://promptbench-lite.amplify.app. It su
 - Importing and exporting model responses, plus portable workspace backups.
 - Browser-local deterministic checks for required and forbidden phrases, regular expressions, and response length.
 - JSON and CSV evaluation exports, run snapshots, and test-level score insights.
-- Optional Gemini response generation through the separate authenticated API service. The Gemini provider key must remain configured on the API server; it is never entered into the browser.
+- Free hosted text generation through the Pollinations legacy OpenAI-compatible endpoint. No API key or payment setup is required by the web client; the endpoint is third-party, rate-limited, and may change availability.
 
-The hosted browser workspace stores its project data in that browser's local storage. It does not currently provide account login, cloud synchronization, or shared team workspaces. Back up the workspace before clearing browser data or moving to another device.
+The hosted browser workspace stores its project data in that browser's local storage. It does not currently provide account login, cloud synchronization, or shared team workspaces. Back up the workspace before clearing browser data or moving to another device. Generation sends prompt text to Pollinations, a third-party service; do not submit confidential or personal data.
 
-### Gemini API deployment configuration
+### Optional Gemini API deployment configuration
 
-The optional FastAPI service is deployed separately. Configure these environment variables in the API host's private service settings:
+The optional Gemini FastAPI service is separate from the keyless free-generation workflow in the React frontend. If you choose to use that backend, configure these environment variables in the API host's private service settings:
 
 - `GEMINI_API_KEY`: Gemini API key used only by the server.
 - `PROMPTBENCH_ACCESS_TOKEN`: a separate, strong access token required by the web client.
