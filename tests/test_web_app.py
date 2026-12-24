@@ -1,9 +1,15 @@
 from pathlib import Path
 
+import pytest
 from streamlit.testing.v1 import AppTest
 
 from promptbench.core import EvaluationResult, TestCase
 from promptbench.workspace import WorkspaceStore
+
+
+@pytest.fixture(autouse=True)
+def _isolate_workspace_db(monkeypatch, tmp_path):
+    monkeypatch.setenv("PROMPTBENCH_DB_PATH", str(tmp_path / "workspace.sqlite3"))
 
 
 def test_web_app_renders_and_builtin_failure_test_passes():
@@ -175,3 +181,25 @@ def test_filter_results_matches_status_and_case_id():
     assert [item.id for item in filter_results(results, "Failed only")] == ["Support-A", "other-c"]
     assert [item.id for item in filter_results(results, "Passed only", "FORMAT")] == ["format-b"]
     assert filter_results(results, "All cases", "missing") == []
+
+
+def test_charts_fallback_cleanly_when_altair_fails(monkeypatch):
+    import altair
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("pandas incompatible on Python 3.14")
+
+    monkeypatch.setattr(altair, "Chart", boom)
+    app_path = Path(__file__).resolve().parents[1] / "web_app.py"
+    app = AppTest.from_file(str(app_path)).run()
+
+    next(button for button in app.button if button.label == "Run built-in failure-detection test").click().run()
+    assert not app.exception
+
+    next(button for button in app.button if button.label == "Run evaluation").click().run()
+    assert not app.exception
+    assert any(metric.label == "Pass rate" for metric in app.metric)
+
+    next(button for button in app.button if button.label == "Compare prompt versions").click().run()
+    assert not app.exception
+    assert any(metric.label == "Baseline pass rate" for metric in app.metric)

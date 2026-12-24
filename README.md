@@ -155,7 +155,15 @@ python -m build
 python -m twine check dist/*
 ```
 
-GitHub Actions tests Python 3.10–3.13 and validates package artifacts.
+For the React web workspace (`src/`):
+
+```bash
+npm install
+node --test tests/frontend.test.mjs
+npm run build
+```
+
+GitHub Actions tests Python 3.10–3.13, validates package artifacts, and runs `node --test tests/frontend.test.mjs` plus `npm run build`.
 
 ## License
 
@@ -198,16 +206,16 @@ The React web workspace is hosted at https://promptbench-lite.amplify.app. It su
 - Duplicating test cases, searching datasets, and clearing model responses when starting a fresh evaluation.
 - Browser-local deterministic checks for required and forbidden phrases, regular expressions, and response length.
 - JSON and CSV evaluation exports, run snapshots, test-level score insights, and regression monitoring against the latest saved evaluation.
-- Free hosted text generation through the Pollinations legacy OpenAI-compatible endpoint. No API key or payment setup is required by the web client; the endpoint is third-party, rate-limited, and may change availability.
+- Free hosted text generation through the Pollinations legacy OpenAI-compatible endpoint (`https://text.pollinations.ai/openai`), called directly from the browser one prompt at a time. No API key or payment setup is required by the web client; the endpoint is third-party, rate-limited, and may change availability.
 
 The hosted browser workspace stores its project data in that browser's local storage. It does not currently provide account login, cloud synchronization, or shared team workspaces. Back up the workspace before clearing browser data or moving to another device. Generation sends prompt text to Pollinations, a third-party service; do not submit confidential or personal data.
 
 ### Optional Gemini API deployment configuration
 
-The optional Gemini FastAPI service is separate from the keyless free-generation workflow in the React frontend. If you choose to use that backend, configure these environment variables in the API host's private service settings:
+The optional Gemini FastAPI service (`api/main.py`) is separate from the keyless Pollinations workflow in the React frontend; the browser React app uses Pollinations directly and does not call `/v1/generate`. If you choose to deploy or call that standalone backend, configure these environment variables in the API host's private service settings:
 
 - `GEMINI_API_KEY`: Gemini API key used only by the server.
-- `PROMPTBENCH_ACCESS_TOKEN`: a separate, strong access token required by the web client.
+- `PROMPTBENCH_ACCESS_TOKEN`: a separate, strong bearer access token required by API callers.
 - `CORS_ALLOWED_ORIGINS`: comma-separated allowed frontend origins (optional; defaults include the hosted frontend and localhost Vite origin).
 
-Never place either secret in source control, the frontend bundle, or issue reports. The API exposes `GET /health` and authenticated `POST /v1/generate`; generation requests accept at most 10 cases each. The web client automatically batches larger test sets.
+Never place either secret in source control, the frontend bundle, or issue reports. The API exposes `GET /health` and authenticated `POST /v1/generate`; generation requests accept at most 10 cases each.

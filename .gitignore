@@ -8,3 +8,5 @@ build/
 *.egg-info/
 .coverage
 htmlcov/
+.promptbench/
+node_modules/
