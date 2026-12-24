@@ -250,7 +250,7 @@ def render_outcome_chart(summary):
         except Exception:
             pass
     try:
-        st.bar_chart({row["Outcome"]: row["Count"] for row in data})
+        st.bar_chart(data, x="Outcome", y="Count")
     except Exception:
         st.caption(f'Passed: {data[0]["Count"]} · Failed: {data[1]["Count"]}')
 
@@ -305,7 +305,7 @@ def render_failure_reasons(results):
         except Exception:
             pass
     try:
-        st.bar_chart({row["Failure reason"]: row["Occurrences"] for row in data})
+        st.bar_chart(data, x="Failure reason", y="Occurrences")
     except Exception:
         for row in data:
             st.caption(f'{row["Failure reason"]}: {row["Occurrences"]} failed checks ({row["Affected cases"]} cases)')
@@ -330,7 +330,7 @@ def render_comparison_chart(baseline_rate: float, candidate_rate: float):
         except Exception:
             pass
     try:
-        st.bar_chart({"Baseline": baseline_rate, "Candidate": candidate_rate})
+        st.bar_chart(data, x="Version", y="Pass rate")
     except Exception:
         st.caption(f"Baseline: {baseline_rate:.0%} · Candidate: {candidate_rate:.0%}")
 
@@ -352,7 +352,7 @@ def render_pass_rate_trend(data):
         except Exception:
             pass
     try:
-        st.line_chart({row["Run"]: row["Pass rate"] for row in data})
+        st.line_chart(data, x="Run", y="Pass rate")
     except Exception:
         for row in data:
             st.caption(f'{row["Run"]}: {row["Pass rate"]:.0%}')

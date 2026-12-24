@@ -186,12 +186,55 @@ def test_filter_results_matches_status_and_case_id():
 def test_charts_fallback_cleanly_when_altair_fails(monkeypatch):
     import altair
 
+    store = WorkspaceStore()
+    project = store.create_workspace("Fallback trend test")
+    store.save_cases(project["id"], [TestCase("case-1", "Test prompt", {}, ())])
+    store.save_run(
+        project["id"],
+        "Baseline",
+        [EvaluationResult("case-1", True, (), "Saved response")],
+        {"total": 1, "passed": 1, "failed": 0, "pass_rate": 1.0},
+    )
+
     def boom(*args, **kwargs):
         raise RuntimeError("pandas incompatible on Python 3.14")
 
     monkeypatch.setattr(altair, "Chart", boom)
     app_path = Path(__file__).resolve().parents[1] / "web_app.py"
     app = AppTest.from_file(str(app_path)).run()
+    assert not app.exception
+    assert any("Pass rate across saved evaluations" in item.value for item in app.caption)
+
+    next(button for button in app.button if button.label == "Run built-in failure-detection test").click().run()
+    assert not app.exception
+
+    next(button for button in app.button if button.label == "Run evaluation").click().run()
+    assert not app.exception
+    assert any(metric.label == "Pass rate" for metric in app.metric)
+
+    next(button for button in app.button if button.label == "Compare prompt versions").click().run()
+    assert not app.exception
+    assert any(metric.label == "Baseline pass rate" for metric in app.metric)
+
+
+def test_charts_fallback_cleanly_when_altair_unavailable(monkeypatch):
+    import sys
+
+    store = WorkspaceStore()
+    project = store.create_workspace("Missing altair test")
+    store.save_cases(project["id"], [TestCase("case-1", "Test prompt", {}, ())])
+    store.save_run(
+        project["id"],
+        "Baseline",
+        [EvaluationResult("case-1", True, (), "Saved response")],
+        {"total": 1, "passed": 1, "failed": 0, "pass_rate": 1.0},
+    )
+
+    monkeypatch.setitem(sys.modules, "altair", None)
+    app_path = Path(__file__).resolve().parents[1] / "web_app.py"
+    app = AppTest.from_file(str(app_path)).run()
+    assert not app.exception
+    assert any("Pass rate across saved evaluations" in item.value for item in app.caption)
 
     next(button for button in app.button if button.label == "Run built-in failure-detection test").click().run()
     assert not app.exception
