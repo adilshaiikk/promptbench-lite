@@ -33,6 +33,8 @@ def test_imports_jsonl_and_flat_csv_rows():
     ("content", "filename", "message"),
     [
         (b'{"cases":[{"id":"x"}]}', "cases.json", "needs both an id and a prompt"),
+        (b'[{"id":null,"prompt":"Hello"}]', "cases.json", "needs both an id and a prompt"),
+        (b'[{"id":"x","prompt":null}]', "cases.json", "needs both an id and a prompt"),
         (b'{"id":', "cases.jsonl", "Invalid JSON on line 1"),
         (b"id,prompt,minimum characters\nx,Prompt,-1\n", "cases.csv", "non-negative whole number"),
         (b'[]', "cases.json", "no test cases"),
@@ -75,6 +77,7 @@ def test_imports_json_output_maps_and_response_alias():
     ("content", "filename", "message"),
     [
         (b'[{"output":"missing id"}]', "outputs.json", "needs an id"),
+        (b'[{"id":null,"output":"missing id"}]', "outputs.json", "needs an id"),
         (b'[{"id":"case-1"}]', "outputs.json", "needs an output field"),
         (b'[{"id":"case-1","output":3}]', "outputs.json", "must be text"),
         (b'[{"id":"same","output":"A"},{"id":"same","output":"B"}]', "outputs.json", "must be unique"),

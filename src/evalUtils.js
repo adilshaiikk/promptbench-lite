@@ -187,15 +187,35 @@ export const extractImportRows = (payload) => {
   throw Error('Dataset must contain an array of cases or a promptbench-lite/v1 object.');
 };
 
+const firstDefined = (...values) => {
+  for (const v of values) {
+    if (v !== undefined && v !== null && v !== '') return v;
+  }
+  return undefined;
+};
+
+const parseNonNegInt = (value, field, caseId) => {
+  if (value === undefined || value === null || value === '') return 0;
+  if (typeof value === 'boolean') {
+    throw Error(`Case "${caseId}": ${field} must be a non-negative integer.`);
+  }
+  const num = Number(value);
+  if (!Number.isInteger(num) || num < 0) {
+    throw Error(`Case "${caseId}": ${field} must be a non-negative integer.`);
+  }
+  return num;
+};
+
 export const parseImportDataset = (text, filename = 'cases.json') => {
+  const cleanText = String(text ?? '').replace(/^\uFEFF/, '');
   const lower = String(filename || '').toLowerCase();
   let rows;
   if (lower.endsWith('.jsonl')) {
-    rows = text.trim().split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line));
+    rows = cleanText.trim().split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line));
   } else if (lower.endsWith('.json')) {
-    rows = extractImportRows(JSON.parse(text));
+    rows = extractImportRows(JSON.parse(cleanText));
   } else {
-    rows = parseCsv(text);
+    rows = parseCsv(cleanText);
   }
 
   if (!Array.isArray(rows)) {
@@ -209,17 +229,25 @@ export const parseImportDataset = (text, filename = 'cases.json') => {
       const id = String(c.id || c.test_id || `case-${i + 1}`).trim();
       const prompt = String(c.prompt || c.input || '');
       const required = toPhraseList(
-        c.required ?? c.must_contain ?? checks.must_contain ?? c['required phrases'] ?? c.required_phrases
+        firstDefined(c.required, c.must_contain, checks.must_contain, c['required phrases'], c.required_phrases)
       );
       const forbidden = toPhraseList(
-        c.forbidden ?? c.must_not_contain ?? checks.must_not_contain ?? c['forbidden phrases'] ?? c.forbidden_phrases
+        firstDefined(c.forbidden, c.must_not_contain, checks.must_not_contain, c['forbidden phrases'], c.forbidden_phrases)
       );
-      const regex = toPhraseList(c.regex ?? c.matches_regex ?? checks.matches_regex);
-      const forbiddenRegex = toPhraseList(c.forbiddenRegex ?? c.must_not_match_regex ?? checks.must_not_match_regex);
-      const minChars = Number(
-        c.minChars ?? c.min_chars ?? checks.min_chars ?? c['minimum characters'] ?? c['min chars'] ?? 0
+      const regex = toPhraseList(firstDefined(c.regex, c.matches_regex, checks.matches_regex));
+      const forbiddenRegex = toPhraseList(
+        firstDefined(c.forbiddenRegex, c.must_not_match_regex, checks.must_not_match_regex)
       );
-      const maxChars = Number(c.maxChars ?? c.max_chars ?? checks.max_chars ?? 0);
+      const minChars = parseNonNegInt(
+        firstDefined(c.minChars, c.min_chars, checks.min_chars, c['minimum characters'], c['min chars']),
+        'minChars',
+        id
+      );
+      const maxChars = parseNonNegInt(
+        firstDefined(c.maxChars, c.max_chars, checks.max_chars),
+        'maxChars',
+        id
+      );
       const tag = String(
         c.tag || c.category || (Array.isArray(c.tags) && c.tags.length ? c.tags.join(', ') : 'Imported')
       );

@@ -69,6 +69,18 @@ test('parseImportDataset supports promptbench-lite/v1 cases and legacy payloads'
   });
   const parsedLegacy = parseImportDataset(legacy, 'legacy.json');
   assert.deepEqual(parsedLegacy.map((c) => c.prompt), ['Hello Ada', 'Bye Ada']);
+
+  const withBom = parseImportDataset(`\uFEFF${v1}`, 'bom.json');
+  assert.equal(withBom[0].id, 'variant-a');
+
+  assert.throws(
+    () => parseImportDataset('id,prompt,minChars\na,Hello,notanumber\n', 'bad.csv'),
+    /non-negative integer/
+  );
+  assert.throws(
+    () => parseImportDataset('id,prompt,minChars\na,Hello,-5\n', 'neg.csv'),
+    /non-negative integer/
+  );
 });
 
 test('fetchWithRetry retries transient 503/AbortError and stops on permanent 401', async () => {

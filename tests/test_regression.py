@@ -73,6 +73,14 @@ def test_evaluate_regression_detects_pass_rate_drop_and_min_score():
     assert any("dropped by 0.5000" in v for v in report.violations)
     assert any("Candidate score 0.6500" in v for v in report.violations)
 
+    with pytest.raises(ValueError, match="candidate_score"):
+        evaluate_regression(
+            baseline,
+            candidate,
+            RegressionThresholds(min_score=0.8),
+            candidate_score=float("nan"),
+        )
+
 
 def test_load_results_from_report_validates_schema(tmp_path):
     report_path = tmp_path / "report.json"

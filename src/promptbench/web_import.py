@@ -32,14 +32,20 @@ def _minimum(value: Any) -> Any:
     return parsed
 
 
+def _non_empty_text(value: Any) -> str:
+    if value is None or isinstance(value, bool):
+        return ""
+    return str(value).strip()
+
+
 def _case_row(item: Any, index: int) -> dict[str, Any]:
     if not isinstance(item, dict):
         raise ValueError(f"Test case {index} must be a JSON object.")
     checks = item.get("checks") or {}
     if not isinstance(checks, dict):
         raise ValueError(f"Checks for test case {index} must be a JSON object.")
-    case_id = str(item.get("id", item.get("test_id", ""))).strip()
-    prompt = str(item.get("prompt", item.get("input", ""))).strip()
+    case_id = _non_empty_text(item.get("id")) or _non_empty_text(item.get("test_id"))
+    prompt = _non_empty_text(item.get("prompt")) or _non_empty_text(item.get("input"))
     if not case_id or not prompt:
         raise ValueError(f"Test case {index} needs both an id and a prompt.")
     required = item.get(
@@ -155,7 +161,7 @@ def parse_output_upload(content: bytes, filename: str) -> list[dict[str, str]]:
     for index, item in enumerate(items, 1):
         if not isinstance(item, dict):
             raise ValueError(f"Response {index} must be a JSON object.")
-        case_id = str(item.get("id", "")).strip()
+        case_id = _non_empty_text(item.get("id"))
         if not case_id:
             raise ValueError(f"Response {index} needs an id.")
         if "output" not in item and "response" not in item:

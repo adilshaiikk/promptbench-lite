@@ -95,12 +95,13 @@ def evaluate_regression(
             f"Detected {len(regressed)} pass-to-fail regression(s): {', '.join(regressed)} "
             f"(max allowed {active_thresholds.max_new_failures})"
         )
+    validated_score = _validate_unit_float(candidate_score, "candidate_score")
     if active_thresholds.min_score is not None:
-        if candidate_score is None:
+        if validated_score is None:
             violations.append("min_score threshold configured, but candidate_score was not provided")
-        elif candidate_score < active_thresholds.min_score:
+        elif validated_score < active_thresholds.min_score:
             violations.append(
-                f"Candidate score {candidate_score:.4f} is below minimum threshold {active_thresholds.min_score:.4f}"
+                f"Candidate score {validated_score:.4f} is below minimum threshold {active_thresholds.min_score:.4f}"
             )
 
     return RegressionReport(

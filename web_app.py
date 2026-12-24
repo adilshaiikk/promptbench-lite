@@ -9,7 +9,7 @@ from io import StringIO
 import altair as alt
 import streamlit as st
 
-from promptbench.core import TestCase, evaluate_all, compare_results, summarize
+from promptbench.core import TestCase, evaluate_all, compare_results, sanitize_csv_cell, summarize
 from promptbench.providers import ProviderError, generate_outputs
 from promptbench.workspace import WorkspaceStore
 from promptbench.web_import import assess_output_coverage, output_coverage_messages, parse_case_upload, parse_output_upload
@@ -449,10 +449,10 @@ with tab_eval:
         writer.writeheader()
         for item in export_cases:
             writer.writerow({
-                "id": item.id,
-                "prompt": item.prompt,
-                "required phrases": ", ".join(item.checks.get("must_contain", [])),
-                "forbidden phrases": ", ".join(item.checks.get("must_not_contain", [])),
+                "id": sanitize_csv_cell(item.id),
+                "prompt": sanitize_csv_cell(item.prompt),
+                "required phrases": sanitize_csv_cell(", ".join(item.checks.get("must_contain", []))),
+                "forbidden phrases": sanitize_csv_cell(", ".join(item.checks.get("must_not_contain", []))),
                 "minimum characters": item.checks.get("min_chars"),
             })
         st.download_button(
@@ -557,7 +557,10 @@ with tab_eval:
         import csv
         writer = csv.DictWriter(csv_buffer, fieldnames=["Test case","Status","Failures","Output"])
         writer.writeheader()
-        writer.writerows(result_rows(st.session_state["last_results"]))
+        writer.writerows([
+            {key: sanitize_csv_cell(val) for key, val in row.items()}
+            for row in result_rows(st.session_state["last_results"])
+        ])
         st.download_button("Download CSV report", csv_buffer.getvalue(), "promptbench-report.csv", "text/csv")
         st.download_button(
             "Download HTML report",
