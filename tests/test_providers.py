@@ -7,7 +7,7 @@ import pytest
 from promptbench.core import TestCase
 from promptbench import providers
 from promptbench.providers import (
-    GenerationRecord, ProviderError, generate_outputs, write_generation_files,
+    GenerationRecord, ProviderError, ProviderTarget, compare_providers, generate_outputs, write_generation_files,
 )
 
 
@@ -188,3 +188,64 @@ def test_retry_after_header_is_honored(monkeypatch):
     assert result[0].output == "ok"
     assert delays == [2.0]
     assert len(attempts) == 2
+
+
+def test_anthropic_max_tokens_is_configurable(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-secret")
+    captured_bodies = []
+
+    def fake_urlopen(request, timeout):
+        captured_bodies.append(json.loads(request.data))
+        return FakeResponse({"content": [{"type": "text", "text": "ok"}], "usage": {"input_tokens": 5, "output_tokens": 3}})
+
+    monkeypatch.setattr(providers.urllib.request, "urlopen", fake_urlopen)
+    generate_outputs([TestCase("a", "p", {})], "anthropic", "claude-3-5-haiku-latest")
+    generate_outputs([TestCase("a", "p", {})], "anthropic", "claude-3-5-haiku-latest", max_tokens=4096)
+
+    assert captured_bodies[0]["max_tokens"] == 1024
+    assert captured_bodies[1]["max_tokens"] == 4096
+
+    with pytest.raises(ValueError, match="max_tokens"):
+        generate_outputs([TestCase("a", "p", {})], "anthropic", "claude-3-5-haiku-latest", max_tokens=0)
+    with pytest.raises(ValueError, match="max_tokens"):
+        generate_outputs([TestCase("a", "p", {})], "anthropic", "claude-3-5-haiku-latest", max_tokens=True)
+
+
+def test_compare_providers_ranks_targets_and_cli(tmp_path):
+    cases = [
+        TestCase("c1", "Say hello", {"must_contain": ["hello"]}),
+        TestCase("c2", "Say world", {"must_contain": ["world"]}),
+    ]
+
+    def fake_runner(cases_arg, provider, model, **kwargs):
+        if provider == "openai":
+            return [
+                GenerationRecord("c1", provider, model, "hello", 50, 10, 5),
+                GenerationRecord("c2", provider, model, "world", 70, 10, 5),
+            ]
+        return [
+            GenerationRecord("c1", provider, model, "hello", 20, 8, 4),
+            GenerationRecord("c2", provider, model, "missing", 30, 8, 4),
+        ]
+
+    report = compare_providers(
+        cases,
+        ["openai:gpt-4.1-mini", ProviderTarget("anthropic", "claude-3-5-haiku-latest")],
+        runner=fake_runner,
+    )
+    assert report["best_target"] == "openai:gpt-4.1-mini"
+    assert report["ranking"][0]["pass_rate"] == 1.0
+    assert report["ranking"][1]["pass_rate"] == 0.5
+    assert report["targets"][0]["avg_latency_ms"] == 60.0
+    assert report["per_case"][1]["outcomes"]["anthropic:claude-3-5-haiku-latest"]["passed"] is False
+
+    from promptbench.cli import build_parser
+    args = build_parser().parse_args([
+        "compare-providers",
+        str(tmp_path / "cases.jsonl"),
+        "--target", "openai:gpt-4.1-mini",
+        "--target", "anthropic:claude-3-5-haiku-latest",
+        "--max-tokens", "2048",
+    ])
+    assert args.max_tokens == 2048
+    assert len(args.target) == 2

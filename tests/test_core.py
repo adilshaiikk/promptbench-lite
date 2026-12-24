@@ -4,7 +4,7 @@ import pytest
 
 from promptbench.core import (
     DataError, EvaluationResult, TestCase, compare_results, evaluate, evaluate_all,
-    load_cases, load_outputs, rubric_score, summarize, write_csv_report, write_html_report,
+    load_cases, load_outputs, rubric_score, sanitize_csv_cell, summarize, write_csv_report, write_html_report,
 )
 
 
@@ -68,3 +68,63 @@ def test_output_loader(tmp_path):
     path = tmp_path / "out.jsonl"
     path.write_text('{"id":"a","output":"hello"}\n', encoding="utf-8")
     assert load_outputs(path) == {"a": "hello"}
+
+
+def test_csv_formula_sanitization(tmp_path):
+    for prefix in ("=", "+", "-", "@", "\t", "\r"):
+        assert sanitize_csv_cell(f"{prefix}SUM(1,2)") == f"'{prefix}SUM(1,2)"
+    assert sanitize_csv_cell("normal text") == "normal text"
+
+    results = [
+        EvaluationResult("=id1", False, ("+bad",), "@cmd|' /C calc'!A0"),
+        EvaluationResult("-id2", False, ("\tformula",), "\rpayload"),
+    ]
+    csv_path = tmp_path / "safe.csv"
+    write_csv_report(results, csv_path)
+    with csv_path.open("r", encoding="utf-8", newline="") as handle:
+        content = handle.read()
+    assert "'=id1" in content
+    assert "'+bad" in content
+    assert "'@cmd" in content
+    assert "'-id2" in content
+    assert "'\tformula" in content
+    assert "'\rpayload" in content
+
+
+def test_load_cases_supports_promptbench_lite_v1_json_and_legacy(tmp_path):
+    v1_path = tmp_path / "export.json"
+    v1_payload = {
+        "format": "promptbench-lite/v1",
+        "version": 1,
+        "exportedAt": "2026-12-24T00:00:00.000Z",
+        "variables": {"product": "Aether"},
+        "cases": [
+            {
+                "id": "variant-a",
+                "prompt": "Pitch Aether in 2 sentences.",
+                "checks": {"must_contain": ["Aether"], "min_chars": 10},
+                "tags": ["promptbench", "variant-a"],
+            }
+        ],
+    }
+    v1_path.write_text(json.dumps(v1_payload), encoding="utf-8")
+    cases = load_cases(v1_path)
+    assert len(cases) == 1
+    assert cases[0].id == "variant-a"
+    assert cases[0].checks["must_contain"] == ["Aether"]
+    assert cases[0].tags == ("promptbench", "variant-a")
+
+    legacy_path = tmp_path / "legacy.json"
+    legacy_path.write_text(
+        json.dumps({
+            "format": "promptbench-lite/v1",
+            "promptA": "Pitch {{product}}",
+            "promptB": "",
+            "variables": '{"product":"Aether"}',
+        }),
+        encoding="utf-8",
+    )
+    legacy_cases = load_cases(legacy_path)
+    assert len(legacy_cases) == 1
+    assert legacy_cases[0].id == "variant-a"
+    assert legacy_cases[0].prompt == "Pitch Aether"

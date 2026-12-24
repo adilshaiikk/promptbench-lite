@@ -8,9 +8,11 @@ A lightweight toolkit for repeatable prompt evaluation across hosted LLM provide
 
 ## Capabilities
 
-- Generate outputs with OpenAI, Anthropic, and Gemini.
-- Deterministic phrase, regex, and length checks.
-- Compare baseline and candidate outputs.
+- Generate outputs with OpenAI, Anthropic (with configurable `max_tokens`), and Gemini, or compare multiple `provider:model` targets side by side.
+- Deterministic phrase, regex, and length checks with CSV formula injection sanitization.
+- Compare baseline and candidate outputs and enforce regression thresholds (`promptbench regress` / `compare --fail-on-regression`).
+- Pure-stdlib RAG evaluation (`promptbench rag`): document chunking, TF-IDF retrieval, Precision@K, Recall@K, MRR, and faithfulness scoring.
+- Unified dataset importers supporting JSONL, CSV, JSON arrays, and `promptbench-lite/v1` exports from PromptBench.
 - Model-assisted semantic scoring for correctness, relevance, completeness, and (when references are supplied) groundedness.
 - Judge explanations and flags for potential unsupported claims.
 - JSON, CSV, and HTML deterministic reports; JSON semantic-judge reports.
@@ -104,6 +106,24 @@ Reference file for groundedness checks:
 
 ```bash
 promptbench compare examples/sample_cases.jsonl examples/sample_outputs.jsonl examples/sample_outputs_candidate.jsonl --report comparison.json
+```
+
+Enforce regression thresholds (exits non-zero when pass rate, drop, or new-failure thresholds fail):
+
+```bash
+promptbench regress examples/sample_cases.jsonl examples/sample_outputs.jsonl examples/sample_outputs_candidate.jsonl --min-pass-rate 0.8 --max-drop 0.0 --max-new-failures 0 --report regression.json
+```
+
+Compare multiple providers side by side:
+
+```bash
+promptbench compare-providers examples/sample_cases.jsonl --target openai:gpt-4.1-mini --target anthropic:claude-3-5-haiku-latest --max-tokens 1024 --report providers.json
+```
+
+Evaluate RAG retrieval and faithfulness over local `.txt`/`.md` documents:
+
+```bash
+promptbench rag rag_cases.jsonl --docs ./docs --top-k 3 --faithfulness-threshold 0.6 --report rag-report.json
 ```
 
 ## Score interpretation and limitations
