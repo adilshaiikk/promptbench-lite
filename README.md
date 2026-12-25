@@ -210,6 +210,13 @@ The React web workspace is hosted at https://promptbench-lite.amplify.app. It su
 
 The hosted browser workspace stores its project data in that browser's local storage. It does not currently provide account login, cloud synchronization, or shared team workspaces. Back up the workspace before clearing browser data or moving to another device. Generation sends prompt text to Pollinations, a third-party service; do not submit confidential or personal data.
 
+### `promptbench-lite/v1` import compatibility
+
+When importing `promptbench-lite.json` (`format: "promptbench-lite/v1"`) exported from PromptBench:
+- **Preserved:** `id`, rendered `prompt` (with fallback to interpolated `rawPrompt` or structured `messages`), `rawPrompt`, `messages` (`system`, `developer`, `user`), `variables`, `tags`, `checks`, and `lastReport` metadata.
+- **Transformed:** `tags` arrays are joined into the workspace `tag` (`Category`) display string while retaining `tags`.
+- **Intentionally ignored for scoring:** `lastReport` heuristic scores from PromptBench are preserved as source metadata only and are not treated as deterministic PromptBench Lite evaluation results; imported cases without model outputs score `0%` (`Missing response`) until responses are supplied or generated.
+
 ### Optional Gemini API deployment configuration
 
 The optional Gemini FastAPI service (`api/main.py`) is separate from the keyless Pollinations workflow in the React frontend; the browser React app uses Pollinations directly and does not call `/v1/generate`. If you choose to deploy or call that standalone backend, configure these environment variables in the API host's private service settings:
