@@ -151,23 +151,63 @@ const interpolateVars = (template, variables) => {
   );
 };
 
+const composeStructuredPrompt = (messages) => {
+  if (!messages || typeof messages !== 'object') return '';
+  const parts = [];
+  for (const [label, key] of [['System', 'system'], ['Developer', 'developer'], ['User', 'user']]) {
+    if (typeof messages[key] === 'string' && messages[key].trim()) {
+      parts.push(`[${label}]\n${messages[key].trim()}`);
+    }
+  }
+  return parts.join('\n\n');
+};
+
+const normalizePlainVars = (raw) => {
+  let obj = raw;
+  if (typeof obj === 'string' && obj.trim()) {
+    try {
+      obj = JSON.parse(obj);
+    } catch {
+      return null;
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    if (v !== undefined) out[k] = v;
+  }
+  return Object.keys(out).length ? out : null;
+};
+
 export const extractImportRows = (payload) => {
   if (Array.isArray(payload)) return payload;
   if (!payload || typeof payload !== 'object') {
     throw Error('Dataset must contain an array of cases or a promptbench-lite/v1 object.');
   }
-  if (Array.isArray(payload.cases)) return payload.cases;
+  const topVars = normalizePlainVars(payload.variables);
+  if (Array.isArray(payload.cases)) {
+    return payload.cases.map((c) => {
+      if (!c || typeof c !== 'object') return c;
+      const caseVars = normalizePlainVars(c.variables) || topVars;
+      let prompt = c.prompt;
+      if (typeof prompt !== 'string' || !prompt.trim()) {
+        const fallback = typeof c.rawPrompt === 'string' && c.rawPrompt.trim()
+          ? c.rawPrompt
+          : composeStructuredPrompt(c.messages);
+        if (fallback) prompt = caseVars ? interpolateVars(fallback, caseVars) : fallback;
+      }
+      return {
+        ...c,
+        ...(prompt !== undefined ? { prompt } : {}),
+        ...(caseVars ? { variables: caseVars } : {})
+      };
+    });
+  }
   if (Array.isArray(payload.test_cases)) return payload.test_cases;
 
   if (payload.format === 'promptbench-lite/v1') {
-    let vars = payload.variables || {};
-    if (typeof vars === 'string') {
-      try {
-        vars = JSON.parse(vars);
-      } catch {
-        vars = {};
-      }
-    }
+    const vars = topVars || {};
     const legacy = [];
     for (const [id, key] of [
       ['variant-a', 'promptA'],
@@ -177,6 +217,8 @@ export const extractImportRows = (payload) => {
         legacy.push({
           id,
           prompt: interpolateVars(payload[key], vars),
+          rawPrompt: payload[key],
+          ...(topVars ? { variables: topVars } : {}),
           checks: {},
           tags: ['promptbench', id]
         });
@@ -256,7 +298,32 @@ export const parseImportDataset = (text, filename = 'cases.json') => {
       const tag = String(
         c.tag || c.category || (Array.isArray(c.tags) && c.tags.length ? c.tags.join(', ') : 'Imported')
       );
-      return { id, prompt, required, forbidden, regex, forbiddenRegex, minChars, maxChars, tag };
+      const tags = Array.isArray(c.tags) ? c.tags.map((t) => String(t).trim()).filter(Boolean) : undefined;
+      const rawPrompt = typeof c.rawPrompt === 'string' && c.rawPrompt.trim() ? c.rawPrompt : undefined;
+      const messages =
+        c.messages && typeof c.messages === 'object' && !Array.isArray(c.messages)
+          ? {
+              system: typeof c.messages.system === 'string' ? c.messages.system : '',
+              developer: typeof c.messages.developer === 'string' ? c.messages.developer : '',
+              user: typeof c.messages.user === 'string' ? c.messages.user : ''
+            }
+          : undefined;
+      const variables = normalizePlainVars(c.variables) || undefined;
+      return {
+        id,
+        prompt,
+        required,
+        forbidden,
+        regex,
+        forbiddenRegex,
+        minChars,
+        maxChars,
+        tag,
+        ...(tags?.length ? { tags } : {}),
+        ...(rawPrompt ? { rawPrompt } : {}),
+        ...(messages ? { messages } : {}),
+        ...(variables ? { variables } : {})
+      };
     })
     .filter((c) => c && c.id && c.prompt.trim());
 
@@ -265,6 +332,26 @@ export const parseImportDataset = (text, filename = 'cases.json') => {
     throw Error('Dataset contains duplicate test IDs.');
   }
   return cases;
+};
+
+export const parseImportPackage = (text, filename = 'cases.json') => {
+  const cases = parseImportDataset(text, filename);
+  const cleanText = String(text ?? '').replace(/^\uFEFF/, '');
+  const lower = String(filename || '').toLowerCase();
+  let metadata = null;
+  if (lower.endsWith('.json')) {
+    const parsed = JSON.parse(cleanText);
+    if (parsed && typeof parsed === 'object' && parsed.format === 'promptbench-lite/v1') {
+      metadata = {
+        format: parsed.format,
+        version: parsed.version ?? 1,
+        exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : null,
+        variables: normalizePlainVars(parsed.variables),
+        lastReport: parsed.lastReport && typeof parsed.lastReport === 'object' ? parsed.lastReport : null
+      };
+    }
+  }
+  return { cases, metadata };
 };
 
 export const parseImportOutputs = (text, filename = 'outputs.json') => {

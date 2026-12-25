@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreCase, parseImportDataset, parseImportOutputs, validateRegexPatterns } from '../src/evalUtils.js';
+import { scoreCase, parseImportDataset, parseImportOutputs, parseImportPackage, validateRegexPatterns } from '../src/evalUtils.js';
 
 test('scoreCase returns score 0 when output is missing or whitespace', () => {
   const res = scoreCase({ id: 'c1', required: ['hello'], forbidden: [], regex: [], forbiddenRegex: [] }, '   ');
@@ -61,4 +61,62 @@ test('parseImportOutputs rejects malformed JSONL, empty files, and unsupported e
   assert.throws(() => parseImportOutputs('   \n  ', 'dataset.jsonl'), /Output file is empty/);
   assert.throws(() => parseImportOutputs('[{"id":"c1","output":"ok"}]', 'dataset.csv'), /Unsupported output file format/);
   assert.throws(() => parseImportOutputs('[{"id":"c1"}]', 'dataset.json'), /No valid \{id, output\} records found/);
+});
+
+test('parseImportPackage preserves promptbench-lite/v1 metadata, variables, and messages', () => {
+  const payload = JSON.stringify({
+    format: 'promptbench-lite/v1',
+    version: 1,
+    exportedAt: '2026-12-25T18:15:25.347Z',
+    variables: { product: 'PromptBench Lite', tone: 'direct' },
+    cases: [
+      {
+        id: 'variant-a',
+        prompt: '[System]\nBe concise.\n\n[User]\nExplain PromptBench Lite in direct tone.',
+        rawPrompt: '[System]\nBe concise.\n\n[User]\nExplain {{product}} in {{tone}} tone.',
+        messages: { system: 'Be concise.', developer: '', user: 'Explain {{product}} in {{tone}} tone.' },
+        checks: {},
+        tags: ['promptbench', 'variant-a']
+      }
+    ],
+    lastReport: { scoreA: 100, winner: 'Variant A' }
+  });
+  const { cases, metadata } = parseImportPackage(payload, 'promptbench-lite.json');
+  assert.equal(cases.length, 1);
+  assert.equal(cases[0].id, 'variant-a');
+  assert.equal(cases[0].tag, 'promptbench, variant-a');
+  assert.deepEqual(cases[0].tags, ['promptbench', 'variant-a']);
+  assert.equal(cases[0].rawPrompt, '[System]\nBe concise.\n\n[User]\nExplain {{product}} in {{tone}} tone.');
+  assert.deepEqual(cases[0].messages, { system: 'Be concise.', developer: '', user: 'Explain {{product}} in {{tone}} tone.' });
+  assert.deepEqual(cases[0].variables, { product: 'PromptBench Lite', tone: 'direct' });
+  assert.equal(metadata.format, 'promptbench-lite/v1');
+  assert.deepEqual(metadata.lastReport, { scoreA: 100, winner: 'Variant A' });
+});
+
+test('parseImportDataset falls back to rawPrompt/messages and blocks __proto__ in variables', () => {
+  const payload = JSON.stringify({
+    format: 'promptbench-lite/v1',
+    variables: JSON.parse('{"__proto__":{"polluted":true},"product":"Nova"}'),
+    cases: [
+      {
+        id: 'variant-msg',
+        messages: { system: 'Helpful', developer: '', user: 'Describe {{product}}' }
+      }
+    ]
+  });
+  const cases = parseImportDataset(payload, 'promptbench-lite.json');
+  assert.equal(cases[0].prompt, '[System]\nHelpful\n\n[User]\nDescribe Nova');
+  assert.equal(({}).polluted, undefined);
+  assert.deepEqual(cases[0].variables, { product: 'Nova' });
+
+  const legacy = JSON.stringify({
+    format: 'promptbench-lite/v1',
+    variables: { product: 'LegacyApp' },
+    promptA: 'Test {{product}}',
+    promptB: 'Alt {{product}}'
+  });
+  const legacyCases = parseImportDataset(legacy, 'legacy.json');
+  assert.equal(legacyCases.length, 2);
+  assert.equal(legacyCases[0].prompt, 'Test LegacyApp');
+  assert.equal(legacyCases[0].rawPrompt, 'Test {{product}}');
 });
