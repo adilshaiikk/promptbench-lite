@@ -341,3 +341,79 @@ def test_fastapi_rate_limit_aborts_on_unexpected_status(monkeypatch, capsys):
     assert rc == 1
     assert rl_attempts["count"] == 2
     assert "expected 422 or 429, got 500" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("raw_url", "expected"),
+    [
+        ("https://example.com", "https://example.com"),
+        ("https://app.example.com/", "https://app.example.com"),
+        ("  https://api.example.com:8443/subpath/  ", "https://api.example.com:8443/subpath"),
+        ("http://localhost:8000", "http://localhost:8000"),
+        ("http://localhost:8501/", "http://localhost:8501"),
+        ("http://127.0.0.1:8000/", "http://127.0.0.1:8000"),
+    ],
+)
+def test_normalize_base_url_accepts_valid_https_and_http_localhost(raw_url, expected):
+    assert smoke_live._normalize_base_url(raw_url) == expected
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "https://user:password@example.com",
+        "https://user@example.com",
+        "https://:password@example.com",
+        "ftp://user:password@example.com",
+        "https://user:password@example.com?foo=bar",
+    ],
+)
+def test_normalize_base_url_rejects_userinfo_without_leaking_credentials(bad_url, capsys):
+    with pytest.raises(ValueError) as exc_info:
+        smoke_live._normalize_base_url(bad_url)
+    msg = str(exc_info.value)
+    assert "embedded credentials" in msg
+    assert "user" not in msg
+    assert "password" not in msg
+
+    rc = smoke_live.main(["--api-url", bad_url])
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "embedded credentials" in err
+    assert "user" not in err
+    assert "password" not in err
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "https://example.com?foo=bar",
+        "https://example.com/?",
+        "https://example.com#section",
+        "https://example.com/#",
+        "https://example.com/path?a=1#b",
+    ],
+)
+def test_normalize_base_url_rejects_query_strings_and_fragments(bad_url):
+    with pytest.raises(ValueError, match="query strings and fragments are not allowed"):
+        smoke_live._normalize_base_url(bad_url)
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "ftp://example.com",
+        "ws://localhost:8000",
+        "javascript:alert(1)",
+        "",
+        "   ",
+        "not-a-url",
+        "http://",
+        "https://",
+        "https://:8000",
+        "https://[::1",
+    ],
+)
+def test_normalize_base_url_rejects_invalid_schemes_and_malformed_urls(bad_url):
+    with pytest.raises(ValueError, match="Invalid URL"):
+        smoke_live._normalize_base_url(bad_url)

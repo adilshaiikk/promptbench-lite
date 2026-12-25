@@ -1,5 +1,13 @@
 #!/usr/bin/env python3
-"""Non-destructive live smoke checks for PromptBench Lite deployments."""
+"""Live smoke checks for PromptBench Lite deployments.
+
+Public health and unauthenticated 401 checks are read-only/cost-free. When
+``PROMPTBENCH_ACCESS_TOKEN`` is set with ``--api-url``, the authenticated
+``POST /v1/generate`` check sends a minimal generation request (``max_tokens=8``)
+that can consume Gemini API quota (not entirely cost-free). Bearer tokens are
+read from the environment and never logged. Rate-limit probing
+(``--check-rate-limit``) is opt-in and uses invalid payloads (``{}``).
+"""
 from __future__ import annotations
 
 import argparse
@@ -16,9 +24,14 @@ from typing import Any
 
 def _normalize_base_url(url: str) -> str:
     cleaned = url.strip().rstrip("/")
-    parsed = urllib.parse.urlsplit(cleaned)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise ValueError(f"Invalid URL (expected http:// or https://): {url!r}")
+    try:
+        parsed = urllib.parse.urlsplit(cleaned)
+    except ValueError as exc:
+        raise ValueError(f"Invalid URL: {exc}") from None
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Invalid URL (embedded credentials are not allowed)")
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc or not parsed.hostname:
+        raise ValueError(f"Invalid URL (expected http:// or https:// with a valid hostname): {url!r}")
     if parsed.query or parsed.fragment or "?" in cleaned or "#" in cleaned:
         raise ValueError(f"Invalid URL (query strings and fragments are not allowed): {url!r}")
     return cleaned
@@ -184,7 +197,11 @@ def check_fastapi(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Run non-destructive live smoke checks for PromptBench Lite Streamlit and/or FastAPI services."
+        description=(
+            "Run live smoke checks for PromptBench Lite Streamlit and/or FastAPI services. "
+            "Authenticated POST /v1/generate checks (when PROMPTBENCH_ACCESS_TOKEN is set) "
+            "can consume Gemini API quota."
+        )
     )
     parser.add_argument(
         "--streamlit-url",
@@ -194,7 +211,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--api-url",
         default="",
-        help="Base URL of the FastAPI service (checks GET /health and POST /v1/generate).",
+        help=(
+            "Base URL of the FastAPI service (checks GET /health and POST /v1/generate; "
+            "authenticated check requires PROMPTBENCH_ACCESS_TOKEN and can consume Gemini API quota)."
+        ),
     )
     parser.add_argument(
         "--timeout",

@@ -86,3 +86,9 @@ Run both Streamlit (`web_app.py`) and FastAPI (`api/main.py`) inside a single Re
 2. **Existing codebase readiness:** `api/main.py` is already architected as a standalone microservice with `CORS_ALLOWED_ORIGINS`, bearer-token auth (`PROMPTBENCH_ACCESS_TOKEN`), per-client rate limiting, bounded concurrency (`_generate_semaphore`), and its own `/health` endpoint.
 3. **Security isolation:** Keeping `GEMINI_API_KEY` and `PROMPTBENCH_ACCESS_TOKEN` strictly on the FastAPI service prevents the Streamlit demo UI from sharing process memory or environment variables with privileged server credentials.
 4. **Independent verification:** Each service can be smoke-tested against its own contract using [`scripts/smoke_live.py`](../scripts/smoke_live.py) (`--streamlit-url` for `/_stcore/health`, `--api-url` for `/health` and `/v1/generate`).
+
+### Live Smoke Testing Notes
+
+- **Public vs. authenticated checks:** `GET /_stcore/health`, `GET /health`, and the unauthenticated `POST /v1/generate` check (expecting `401`) do not invoke Gemini. When `PROMPTBENCH_ACCESS_TOKEN` is set alongside `--api-url`, the script also runs an authenticated `POST /v1/generate` check (`max_tokens=8`), which **can consume Gemini API quota** and is not entirely cost-free.
+- **Rate-limit probing is opt-in:** `--check-rate-limit` is disabled by default so routine smoke runs do not spam the endpoint; when enabled, it sends invalid `{}` payloads (`422` until `429`) without invoking Gemini.
+- **Credential handling:** `PROMPTBENCH_ACCESS_TOKEN` is read from the environment and bearer tokens are never logged. Base URLs with embedded credentials (`user:pass@host`), query strings, or fragments are rejected.
