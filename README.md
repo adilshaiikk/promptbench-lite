@@ -191,7 +191,7 @@ Project workspaces have **Download project backup** and **Restore project backup
 
 ### Deploy a public demo
 
-A Render Blueprint is included at `render.yaml`. To deploy it, connect the GitHub repository to Render and create a new Blueprint Instance; Render will read the service configuration from that file. The service installs `requirements.txt`, runs the Streamlit app, and uses Streamlit's health endpoint. The free instance may sleep when idle and cold starts can take time.
+A Render Blueprint is included at `render.yaml`. To deploy it, connect the GitHub repository to Render and create a new Blueprint Instance; Render will read the service configuration from that file. The service installs `requirements.txt`, runs the Streamlit app, and uses Streamlit's health endpoint (`/_stcore/health`). The free instance may sleep when idle and cold starts can take time. See [Deployment Architecture](docs/DEPLOYMENT_ARCHITECTURE.md) for the service topology comparison and why separate Render services are recommended when also deploying the optional FastAPI backend.
 
 You can alternatively use [Streamlit Community Cloud](https://share.streamlit.io/): sign in with GitHub, create an app from this repository, select branch `main` and entrypoint `web_app.py`, then deploy.
 
