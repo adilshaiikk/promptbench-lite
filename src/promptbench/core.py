@@ -60,7 +60,7 @@ def _read_jsonl(path: str | Path) -> list[dict[str, Any]]:
     records = []
     source = Path(path)
     try:
-        lines = source.read_text(encoding="utf-8").splitlines()
+        lines = source.read_text(encoding="utf-8-sig").splitlines()
     except OSError as exc:
         raise DataError(f"Cannot read {source}: {exc}") from exc
     for line_number, raw in enumerate(lines, 1):
@@ -159,9 +159,14 @@ def _normalize_checks(item: dict[str, Any], case_id: str) -> dict[str, Any]:
     for canonical, keys in (("min_chars", ("minChars", "min_chars")), ("max_chars", ("maxChars", "max_chars"))):
         if canonical not in checks:
             for key in keys:
-                if key in item and item[key] is not None and item[key] != 0:
-                    checks[canonical] = item[key]
+                if key in item and item[key] is not None:
+                    if isinstance(item[key], bool):
+                        raise DataError(f"Case {case_id!r}: {key} must be an integer, not a boolean")
+                    if item[key] != 0:
+                        checks[canonical] = item[key]
                     break
+        elif isinstance(checks[canonical], bool):
+            raise DataError(f"Case {case_id!r}: {canonical} must be an integer, not a boolean")
     return checks
 
 
@@ -218,6 +223,8 @@ def load_cases(path: str | Path) -> list[TestCase]:
             raise DataError(f"Case {case_id!r}: min_chars cannot exceed max_chars")
         seen.add(case_id)
         cases.append(TestCase(case_id, prompt, checks, tuple(tags)))
+    if not cases:
+        raise DataError(f"{source}: no test cases found")
     return cases
 
 
@@ -266,7 +273,16 @@ def evaluate_all(cases: Iterable[TestCase], outputs: dict[str, str]) -> list[Eva
 
 def compare_results(baseline: Iterable[EvaluationResult], candidate: Iterable[EvaluationResult]) -> list[ComparisonResult]:
     """Compare pass/fail outcomes. Ties mean both pass or both fail."""
-    left, right = {r.id: r for r in baseline}, {r.id: r for r in candidate}
+    left: dict[str, EvaluationResult] = {}
+    for r in baseline:
+        if r.id in left:
+            raise DataError(f"Duplicate baseline result id: {r.id}")
+        left[r.id] = r
+    right: dict[str, EvaluationResult] = {}
+    for r in candidate:
+        if r.id in right:
+            raise DataError(f"Duplicate candidate result id: {r.id}")
+        right[r.id] = r
     if left.keys() != right.keys():
         raise DataError("Baseline and candidate must contain the same test case IDs")
     rows = []

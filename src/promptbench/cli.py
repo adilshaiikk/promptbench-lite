@@ -206,6 +206,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.tag:
                 wanted = set(args.tag)
                 cases = [c for c in cases if wanted.intersection(c.tags)]
+                if not cases:
+                    raise DataError(f"No test cases matched tags: {', '.join(sorted(wanted))}")
             results = evaluate_all(cases, load_outputs(args.outputs))
             report = {"summary": summarize(results), "results": [r.to_dict() for r in results]}
             if args.csv:
@@ -255,7 +257,12 @@ def main(argv: list[str] | None = None) -> int:
             ],
         }
         gate_passed = True
-        if args.fail_on_regression or args.min_pass_rate is not None:
+        if (
+            args.fail_on_regression
+            or args.min_pass_rate is not None
+            or args.max_drop != 0.0
+            or args.max_new_failures != 0
+        ):
             thresholds = RegressionThresholds(
                 min_pass_rate=args.min_pass_rate,
                 max_pass_rate_drop=args.max_drop,

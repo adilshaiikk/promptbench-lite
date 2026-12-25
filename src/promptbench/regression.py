@@ -69,6 +69,8 @@ def evaluate_regression(
     active_thresholds = thresholds or RegressionThresholds()
     baseline_list = list(baseline)
     candidate_list = list(candidate)
+    if not baseline_list or not candidate_list:
+        raise ValueError("Baseline and candidate results must not be empty")
     comparisons = compare_results(baseline_list, candidate_list)
 
     baseline_summary = summarize(baseline_list)

@@ -122,6 +122,7 @@ def _decode_response(provider: str, payload: Any) -> tuple[str, int | None, int 
             output = "".join(
                 part.get("text", "")
                 for part in payload["candidates"][0]["content"]["parts"]
+                if not part.get("thought")
             )
             usage = payload.get("usageMetadata") or {}
             input_tokens, output_tokens = usage.get("promptTokenCount"), usage.get("candidatesTokenCount")
@@ -146,16 +147,20 @@ def _request(
     max_attempts: int = 3,
     retry_backoff: float = 1.0,
     max_tokens: int | None = None,
+    api_key: str | None = None,
 ) -> tuple[str, int | None, int | None, int]:
     if provider not in _CONFIG:
         raise ProviderError(f"Unsupported provider: {provider}")
     if not isinstance(model, str) or not model.strip():
         raise ValueError("model must be a non-empty string")
+    model = model.strip()
+    if ".." in model or "/" in model or "\\" in model or any(ch.isspace() for ch in model):
+        raise ValueError("model contains invalid path or whitespace characters")
     validated_max_tokens = _validate_max_tokens(max_tokens)
     env_name, endpoint = _CONFIG[provider]
-    key = os.environ.get(env_name)
+    key = api_key.strip() if isinstance(api_key, str) else os.environ.get(env_name)
     if not key:
-        raise ProviderError(f"Missing API key: set the {env_name} environment variable")
+        raise ProviderError(f"Missing API key: set the {env_name} environment variable or pass api_key")
 
     if provider == "openai":
         url = endpoint
@@ -177,7 +182,7 @@ def _request(
             "temperature": temperature,
         }
     else:
-        encoded_model = urllib.parse.quote(model, safe="-._")
+        encoded_model = urllib.parse.quote(model, safe="-_")
         url = endpoint.format(model=encoded_model)
         headers = {"x-goog-api-key": key}
         gen_config: dict[str, Any] = {"temperature": temperature}
@@ -190,18 +195,31 @@ def _request(
         headers={"Content-Type": "application/json", **headers}, method="POST",
     )
     started = time.perf_counter()
+    max_response_bytes = 2 * 1024 * 1024
     for attempt in range(max_attempts):
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
-                payload = json.loads(response.read().decode("utf-8"))
+                try:
+                    raw = response.read(max_response_bytes + 1)
+                except TypeError:
+                    raw = response.read()
+                if len(raw) > max_response_bytes:
+                    raise ProviderError(f"{provider} response exceeded {max_response_bytes} bytes")
+                try:
+                    payload = json.loads(raw.decode("utf-8"))
+                except UnicodeDecodeError as exc:
+                    raise ProviderError(f"{provider} returned invalid UTF-8 response") from exc
             latency = round((time.perf_counter() - started) * 1000)
             output, input_tokens, output_tokens = _decode_response(provider, payload)
             return output, input_tokens, output_tokens, latency
         except urllib.error.HTTPError as exc:
-            detail = exc.read(2048).decode("utf-8", errors="replace")
-            if exc.code not in _RETRYABLE_STATUS or attempt + 1 >= max_attempts:
-                raise ProviderError(f"{provider} API returned HTTP {exc.code}: {detail}") from exc
-            delay = _retry_after(exc.headers.get("Retry-After")) if exc.headers else None
+            try:
+                detail = exc.read(2048).decode("utf-8", errors="replace")
+                if exc.code not in _RETRYABLE_STATUS or attempt + 1 >= max_attempts:
+                    raise ProviderError(f"{provider} API returned HTTP {exc.code}: {detail}") from exc
+                delay = _retry_after(exc.headers.get("Retry-After")) if exc.headers else None
+            finally:
+                exc.close()
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             if attempt + 1 >= max_attempts:
                 raise ProviderError(f"{provider} request failed after {max_attempts} attempts: {exc}") from exc
@@ -225,6 +243,7 @@ def generate_outputs(
     max_attempts: int = 3,
     retry_backoff: float = 1.0,
     max_tokens: int | None = None,
+    api_key: str | None = None,
 ) -> list[GenerationRecord]:
     if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not math.isfinite(temperature) or not 0 <= temperature <= 2:
         raise ValueError("temperature must be a finite number between 0 and 2")
@@ -242,6 +261,7 @@ def generate_outputs(
             provider, model, case.prompt, float(temperature), float(timeout),
             max_attempts=max_attempts, retry_backoff=float(retry_backoff),
             max_tokens=validated_max_tokens,
+            api_key=api_key,
         )
         records.append(GenerationRecord(
             case.id, provider, model, output, latency, input_tokens, output_tokens

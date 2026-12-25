@@ -167,7 +167,14 @@ hr { border-color:var(--pb-line); margin:1.6rem 0; }
 """, unsafe_allow_html=True)
 
 try:
-    workspace_store = WorkspaceStore()
+    if os.environ.get("PROMPTBENCH_LOCAL_WORKSPACE") == "1" or os.environ.get("PROMPTBENCH_DB_PATH"):
+        workspace_store = WorkspaceStore()
+    else:
+        if "_session_workspace_db" not in st.session_state:
+            import tempfile
+            session_dir = tempfile.mkdtemp(prefix="promptbench-session-")
+            st.session_state["_session_workspace_db"] = os.path.join(session_dir, "workspace.db")
+        workspace_store = WorkspaceStore(st.session_state["_session_workspace_db"])
     workspace_store_error = None
 except (OSError, RuntimeError) as exc:
     workspace_store = None
@@ -642,16 +649,14 @@ with tab_generate:
                 raise ValueError("Enter a model identifier.")
             if not api_key.strip():
                 raise ValueError(f"Enter your {provider.title()} API key.")
-            env_name = key_names[provider]
-            previous_key = os.environ.get(env_name)
-            try:
-                os.environ[env_name] = api_key.strip()
-                records = generate_outputs(cases, provider, model.strip(), temperature=float(temperature), timeout=float(timeout))
-            finally:
-                if previous_key is None:
-                    os.environ.pop(env_name, None)
-                else:
-                    os.environ[env_name] = previous_key
+            records = generate_outputs(
+                cases,
+                provider,
+                model.strip(),
+                temperature=float(temperature),
+                timeout=float(timeout),
+                api_key=api_key.strip(),
+            )
             generated_outputs = {record.id: record.output for record in records}
             generated_results = evaluate_all(cases, generated_outputs)
             st.session_state["live_results"] = generated_results

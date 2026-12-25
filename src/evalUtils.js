@@ -85,7 +85,7 @@ export const scoreCase = (c, out) => {
     regexErrors.length +
     (!lengthOk ? 1 : 0);
 
-  const score = Math.round((100 * (checks - fails)) / checks);
+  const score = missingOutput ? 0 : Math.round((100 * (checks - fails)) / checks);
   return {
     id: c.id,
     missingOutput,
@@ -131,9 +131,13 @@ export const parseCsv = (text) => {
   return rows.map((values) => Object.fromEntries(headers.map((h, i) => [h, values[i] ?? ''])));
 };
 
-const toPhraseList = (value) => {
+const toPhraseList = (value, { isRegex = false } = {}) => {
   if (Array.isArray(value)) return value.map((v) => String(v).trim()).filter(Boolean);
   if (typeof value === 'string') {
+    if (isRegex) {
+      const trimmed = value.trim();
+      return trimmed ? [trimmed] : [];
+    }
     const sep = value.includes('|') ? '|' : ',';
     return value.split(sep).map((v) => v.trim()).filter(Boolean);
   }
@@ -211,7 +215,7 @@ export const parseImportDataset = (text, filename = 'cases.json') => {
   const lower = String(filename || '').toLowerCase();
   let rows;
   if (lower.endsWith('.jsonl')) {
-    rows = cleanText.trim().split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line));
+    rows = cleanText.trim().split(/\r?\n/).filter((line) => line.trim()).map((line) => JSON.parse(line));
   } else if (lower.endsWith('.json')) {
     rows = extractImportRows(JSON.parse(cleanText));
   } else {
@@ -234,9 +238,10 @@ export const parseImportDataset = (text, filename = 'cases.json') => {
       const forbidden = toPhraseList(
         firstDefined(c.forbidden, c.must_not_contain, checks.must_not_contain, c['forbidden phrases'], c.forbidden_phrases)
       );
-      const regex = toPhraseList(firstDefined(c.regex, c.matches_regex, checks.matches_regex));
+      const regex = toPhraseList(firstDefined(c.regex, c.matches_regex, checks.matches_regex), { isRegex: true });
       const forbiddenRegex = toPhraseList(
-        firstDefined(c.forbiddenRegex, c.must_not_match_regex, checks.must_not_match_regex)
+        firstDefined(c.forbiddenRegex, c.must_not_match_regex, checks.must_not_match_regex),
+        { isRegex: true }
       );
       const minChars = parseNonNegInt(
         firstDefined(c.minChars, c.min_chars, checks.min_chars, c['minimum characters'], c['min chars']),

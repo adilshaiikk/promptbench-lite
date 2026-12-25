@@ -47,12 +47,12 @@ class RAGEvalResult:
     question: str
     answer: str
     retrieved_ids: tuple[str, ...]
-    precision_at_k: float
-    recall_at_k: float
-    reciprocal_rank: float
-    keyword_precision: float
-    context_recall: float
-    faithfulness: float
+    precision_at_k: float | None
+    recall_at_k: float | None
+    reciprocal_rank: float | None
+    keyword_precision: float | None
+    context_recall: float | None
+    faithfulness: float | None
     is_faithful: bool
 
     def to_dict(self) -> dict[str, Any]:
@@ -199,7 +199,8 @@ class TfidfRetriever:
         scored: list[tuple[DocumentChunk, float]] = []
         for chunk, doc_vec in zip(self.chunks, self._vectors):
             sim = _cosine_similarity(q_vec, doc_vec)
-            scored.append((chunk, round(sim, 4)))
+            if sim > 0.0:
+                scored.append((chunk, round(sim, 4)))
         scored.sort(key=lambda item: item[1], reverse=True)
         return scored[:top_k]
 
@@ -209,8 +210,8 @@ def precision_at_k(
     relevant_ids: Iterable[str],
     k: int | None = None,
 ) -> float:
-    """Fraction of the top-k retrieved IDs that are in relevant_ids."""
-    top_k = list(retrieved_ids if k is None else retrieved_ids[: max(0, k)])
+    """Fraction of the top-k unique retrieved IDs that are in relevant_ids."""
+    top_k = list(dict.fromkeys(retrieved_ids if k is None else retrieved_ids[: max(0, k)]))
     if not top_k:
         return 0.0
     relevant = set(relevant_ids)
@@ -252,21 +253,21 @@ def mean_reciprocal_rank(queries: Sequence[tuple[Sequence[str], Iterable[str]]])
     return round(total / len(queries), 4)
 
 
-def retrieval_precision(retrieved: Sequence[DocumentChunk], expected_keywords: Sequence[str]) -> float:
-    """Fraction of retrieved chunks containing at least one expected keyword."""
+def retrieval_precision(retrieved: Sequence[DocumentChunk], expected_keywords: Sequence[str]) -> float | None:
+    """Fraction of retrieved chunks containing at least one expected keyword, or None if unmeasured."""
+    if not expected_keywords:
+        return None
     if not retrieved:
         return 0.0
-    if not expected_keywords:
-        return 1.0
     kw_lower = [str(kw).lower() for kw in expected_keywords]
     hits = sum(1 for chunk in retrieved if any(kw in chunk.text.lower() for kw in kw_lower))
     return round(hits / len(retrieved), 4)
 
 
-def context_recall(retrieved: Sequence[DocumentChunk], expected_facts: Sequence[str]) -> float:
-    """Fraction of expected facts supported by the combined retrieved context (>=50% content token overlap)."""
+def context_recall(retrieved: Sequence[DocumentChunk], expected_facts: Sequence[str]) -> float | None:
+    """Fraction of expected facts supported by the combined retrieved context, or None if unmeasured."""
     if not expected_facts:
-        return 1.0
+        return None
     combined_tokens = _content_tokens(" ".join(chunk.text for chunk in retrieved))
     if not combined_tokens:
         return 0.0
@@ -370,6 +371,8 @@ def load_rag_cases(path: str | Path) -> list[RAGCase]:
                 answer=answer,
             )
         )
+    if not cases:
+        raise DataError(f"{source}: no RAG test cases found")
     return cases
 
 
@@ -381,6 +384,7 @@ def evaluate_rag_case(
     answer: str | None = None,
     generator: Callable[[str, list[DocumentChunk]], str] | None = None,
     faithfulness_threshold: float = 0.6,
+    use_default_generator: bool = True,
 ) -> RAGEvalResult:
     """Retrieve chunks for a RAGCase, obtain/generate answer, and score retrieval + faithfulness."""
     if isinstance(faithfulness_threshold, bool) or not isinstance(faithfulness_threshold, (int, float)) or not 0 <= faithfulness_threshold <= 1:
@@ -390,8 +394,10 @@ def evaluate_rag_case(
 
     resolved_answer = answer if answer is not None else case.answer
     if resolved_answer is None:
-        gen = generator or default_extractive_generator
-        resolved_answer = gen(case.question, retrieved)
+        if generator is not None:
+            resolved_answer = generator(case.question, retrieved)
+        elif use_default_generator:
+            resolved_answer = default_extractive_generator(case.question, retrieved)
 
     p_at_k = (
         precision_at_k(retrieved_ids, case.relevant_chunk_ids, k=top_k)
@@ -403,19 +409,19 @@ def evaluate_rag_case(
         if case.relevant_chunk_ids
         else context_recall(retrieved, case.expected_facts)
     )
-    rr = (
+    rr: float | None = (
         reciprocal_rank(retrieved_ids, case.relevant_chunk_ids)
         if case.relevant_chunk_ids
-        else (1.0 if p_at_k > 0 else 0.0)
+        else (1.0 if (p_at_k is not None and p_at_k > 0) else (None if p_at_k is None else 0.0))
     )
     kw_prec = retrieval_precision(retrieved, case.expected_keywords)
     ctx_rec = context_recall(retrieved, case.expected_facts)
-    faith = faithfulness_score(resolved_answer, retrieved)
+    faith: float | None = faithfulness_score(resolved_answer, retrieved) if resolved_answer is not None else None
 
     return RAGEvalResult(
         id=case.id,
         question=case.question,
-        answer=resolved_answer,
+        answer=resolved_answer or "",
         retrieved_ids=retrieved_ids,
         precision_at_k=p_at_k,
         recall_at_k=r_at_k,
@@ -423,7 +429,7 @@ def evaluate_rag_case(
         keyword_precision=kw_prec,
         context_recall=ctx_rec,
         faithfulness=faith,
-        is_faithful=faith >= faithfulness_threshold,
+        is_faithful=faith is not None and faith >= faithfulness_threshold,
     )
 
 
@@ -445,9 +451,17 @@ def evaluate_rag(
             answer=answer_map.get(case.id),
             generator=generator,
             faithfulness_threshold=faithfulness_threshold,
+            use_default_generator=(answers is None),
         )
         for case in cases
     ]
+
+
+def _avg_measured(values: Iterable[float | None]) -> float | None:
+    measured = [v for v in values if v is not None]
+    if not measured:
+        return None
+    return round(sum(measured) / len(measured), 4)
 
 
 def summarize_rag(results: Iterable[RAGEvalResult]) -> dict[str, Any]:
@@ -458,22 +472,22 @@ def summarize_rag(results: Iterable[RAGEvalResult]) -> dict[str, Any]:
             "total": 0,
             "faithful_count": 0,
             "faithful_rate": 0.0,
-            "avg_precision_at_k": 0.0,
-            "avg_recall_at_k": 0.0,
-            "mrr": 0.0,
-            "avg_keyword_precision": 0.0,
-            "avg_context_recall": 0.0,
-            "avg_faithfulness": 0.0,
+            "avg_precision_at_k": None,
+            "avg_recall_at_k": None,
+            "mrr": None,
+            "avg_keyword_precision": None,
+            "avg_context_recall": None,
+            "avg_faithfulness": None,
         }
     faithful_count = sum(1 for item in items if item.is_faithful)
     return {
         "total": total,
         "faithful_count": faithful_count,
         "faithful_rate": round(faithful_count / total, 4),
-        "avg_precision_at_k": round(sum(item.precision_at_k for item in items) / total, 4),
-        "avg_recall_at_k": round(sum(item.recall_at_k for item in items) / total, 4),
-        "mrr": round(sum(item.reciprocal_rank for item in items) / total, 4),
-        "avg_keyword_precision": round(sum(item.keyword_precision for item in items) / total, 4),
-        "avg_context_recall": round(sum(item.context_recall for item in items) / total, 4),
-        "avg_faithfulness": round(sum(item.faithfulness for item in items) / total, 4),
+        "avg_precision_at_k": _avg_measured(item.precision_at_k for item in items),
+        "avg_recall_at_k": _avg_measured(item.recall_at_k for item in items),
+        "mrr": _avg_measured(item.reciprocal_rank for item in items),
+        "avg_keyword_precision": _avg_measured(item.keyword_precision for item in items),
+        "avg_context_recall": _avg_measured(item.context_recall for item in items),
+        "avg_faithfulness": _avg_measured(item.faithfulness for item in items),
     }
