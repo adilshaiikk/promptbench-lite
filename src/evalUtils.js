@@ -460,3 +460,17 @@ export const fetchWithRetry = async (
   }
   throw lastError || Error('Request failed');
 };
+
+export const formatCount = (count, singular, plural = `${singular}s`) => {
+  const numeric = Number(count) || 0;
+  return `${numeric} ${numeric === 1 ? singular : plural}`;
+};
+
+export const formatRegexList = (patterns) => (Array.isArray(patterns) ? patterns.join('\n') : '');
+
+export const cleanRegexList = (patterns) =>
+  (Array.isArray(patterns) ? patterns : [])
+    .map((pattern) => String(pattern ?? ''))
+    .filter((pattern) => pattern.trim() !== '');
+
+export const parseRegexList = (text) => cleanRegexList(String(text ?? '').split(/\r?\n/));
