@@ -49,7 +49,12 @@ def _request(
             body = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
             return int(status), body
     except urllib.error.HTTPError as exc:
-        raw = exc.read() if hasattr(exc, "read") else b""
+        raw: bytes | str = b""
+        if hasattr(exc, "read"):
+            try:
+                raw = exc.read()
+            except (http.client.HTTPException, TimeoutError, OSError):
+                raw = b""
         body = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
         return int(exc.code), body
     except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
@@ -74,6 +79,9 @@ def check_fastapi(
     rate_limit_attempts: int = 35,
 ) -> list[str]:
     base = _normalize_base_url(base_url)
+    token = (access_token or "").strip() or None
+    if check_rate_limit and rate_limit_attempts <= 0:
+        raise ValueError(f"Invalid rate_limit_attempts (must be positive): {rate_limit_attempts!r}")
     results: list[str] = []
 
     health_url = f"{base}/health"
@@ -102,7 +110,7 @@ def check_fastapi(
         )
     results.append(f"PASS FastAPI POST /v1/generate (unauth) -> {unauth_status}")
 
-    if not access_token:
+    if not token:
         if check_rate_limit:
             raise RuntimeError("PROMPTBENCH_ACCESS_TOKEN must be set when --check-rate-limit is enabled")
         results.append(
@@ -110,7 +118,7 @@ def check_fastapi(
         )
         return results
 
-    auth_headers = {"Authorization": f"Bearer {access_token}"}
+    auth_headers = {"Authorization": f"Bearer {token}"}
 
     invalid_status, _ = _request(
         generate_url,
@@ -162,6 +170,10 @@ def check_fastapi(
                 hit_429 = True
                 results.append(f"PASS FastAPI POST /v1/generate (rate limit) -> 429 on attempt {attempt}")
                 break
+            if rl_status != 422:
+                raise RuntimeError(
+                    f"FastAPI rate-limit check failed at {generate_url}: expected 422 or 429, got {rl_status}"
+                )
         if not hit_429:
             raise RuntimeError(
                 f"FastAPI rate-limit check failed: did not observe 429 within {rate_limit_attempts} attempts"

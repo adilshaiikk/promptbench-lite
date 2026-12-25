@@ -274,3 +274,70 @@ def test_fastapi_unreachable_service_fails_cleanly(monkeypatch, capsys, exc):
     rc = smoke_live.main(["--api-url", "https://api.example.com"])
     assert rc == 1
     assert "FAIL: Request failed" in capsys.readouterr().err
+
+
+def test_http_error_with_unreadable_body_fails_cleanly(monkeypatch, capsys):
+    err = _http_error("https://app.example.com/_stcore/health", 503, "")
+
+    def broken_read():
+        raise http.client.IncompleteRead(b"partial")
+
+    monkeypatch.setattr(err, "read", broken_read)
+
+    def fake_urlopen(req: urllib.request.Request, timeout: float = 15.0):
+        raise err
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    rc = smoke_live.main(["--streamlit-url", "https://app.example.com"])
+    assert rc == 1
+    assert "expected 200, got 503" in capsys.readouterr().err
+
+
+def test_check_fastapi_treats_whitespace_token_as_missing(monkeypatch):
+    def fake_urlopen(req: urllib.request.Request, timeout: float = 15.0):
+        if req.full_url.endswith("/health"):
+            return _FakeResponse(200, json.dumps({"status": "ok"}))
+        if req.full_url.endswith("/v1/generate"):
+            raise _http_error(req.full_url, 401)
+        raise AssertionError(f"Unexpected URL: {req.full_url}")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    results = smoke_live.check_fastapi("https://api.example.com", access_token="   ")
+    assert any(line.startswith("SKIP FastAPI POST /v1/generate") for line in results)
+
+
+def test_check_fastapi_rejects_non_positive_rate_limit_attempts():
+    with pytest.raises(ValueError, match="Invalid rate_limit_attempts"):
+        smoke_live.check_fastapi(
+            "https://api.example.com",
+            access_token="secret-token",
+            check_rate_limit=True,
+            rate_limit_attempts=0,
+        )
+
+
+def test_fastapi_rate_limit_aborts_on_unexpected_status(monkeypatch, capsys):
+    monkeypatch.setenv("PROMPTBENCH_ACCESS_TOKEN", "secret-token")
+    rl_attempts = {"count": 0}
+
+    def fake_urlopen(req: urllib.request.Request, timeout: float = 15.0):
+        auth = req.headers.get("Authorization")
+        payload = json.loads(req.data.decode("utf-8")) if req.data else None
+        if req.full_url.endswith("/health"):
+            return _FakeResponse(200, json.dumps({"status": "ok"}))
+        if auth != "Bearer secret-token":
+            raise _http_error(req.full_url, 401)
+        if not payload or not payload.get("cases"):
+            rl_attempts["count"] += 1
+            if rl_attempts["count"] == 1:
+                raise _http_error(req.full_url, 422)
+            raise _http_error(req.full_url, 500)
+        return _FakeResponse(200, json.dumps({"records": [{"id": "smoke-1", "output": "OK"}]}))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    rc = smoke_live.main(
+        ["--api-url", "https://api.example.com", "--check-rate-limit", "--rate-limit-attempts", "10"]
+    )
+    assert rc == 1
+    assert rl_attempts["count"] == 2
+    assert "expected 422 or 429, got 500" in capsys.readouterr().err
