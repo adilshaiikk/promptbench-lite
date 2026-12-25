@@ -9,6 +9,7 @@ import json
 import math
 import os
 import random
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -148,6 +149,7 @@ def _request(
     retry_backoff: float = 1.0,
     max_tokens: int | None = None,
     api_key: str | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> tuple[str, int | None, int | None, int]:
     if provider not in _CONFIG:
         raise ProviderError(f"Unsupported provider: {provider}")
@@ -197,6 +199,8 @@ def _request(
     started = time.perf_counter()
     max_response_bytes = 2 * 1024 * 1024
     for attempt in range(max_attempts):
+        if cancel_event is not None and cancel_event.is_set():
+            raise ProviderError(f"{provider} request cancelled")
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 try:
@@ -229,7 +233,12 @@ def _request(
 
         if delay is None:
             delay = retry_backoff * (2 ** attempt) + random.uniform(0, retry_backoff * 0.1)
-        time.sleep(min(delay, 30.0))
+        sleep_seconds = min(delay, 30.0)
+        if cancel_event is not None:
+            if cancel_event.wait(sleep_seconds):
+                raise ProviderError(f"{provider} request cancelled")
+        else:
+            time.sleep(sleep_seconds)
 
     raise ProviderError(f"{provider} request failed after {max_attempts} attempts")
 
@@ -244,6 +253,7 @@ def generate_outputs(
     retry_backoff: float = 1.0,
     max_tokens: int | None = None,
     api_key: str | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> list[GenerationRecord]:
     if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not math.isfinite(temperature) or not 0 <= temperature <= 2:
         raise ValueError("temperature must be a finite number between 0 and 2")
@@ -257,11 +267,14 @@ def generate_outputs(
 
     records = []
     for case in cases:
+        if cancel_event is not None and cancel_event.is_set():
+            raise ProviderError(f"{provider} generation cancelled")
         output, input_tokens, output_tokens, latency = _request(
             provider, model, case.prompt, float(temperature), float(timeout),
             max_attempts=max_attempts, retry_backoff=float(retry_backoff),
             max_tokens=validated_max_tokens,
             api_key=api_key,
+            cancel_event=cancel_event,
         )
         records.append(GenerationRecord(
             case.id, provider, model, output, latency, input_tokens, output_tokens

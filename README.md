@@ -217,5 +217,6 @@ The optional Gemini FastAPI service (`api/main.py`) is separate from the keyless
 - `GEMINI_API_KEY`: Gemini API key used only by the server.
 - `PROMPTBENCH_ACCESS_TOKEN`: a separate, strong bearer access token required by API callers.
 - `CORS_ALLOWED_ORIGINS`: comma-separated allowed frontend origins (optional; defaults include the hosted frontend and localhost Vite origin).
+- `PROMPTBENCH_TRUSTED_PROXIES`: optional comma-separated IP/CIDR allowlist for reverse proxies; `X-Forwarded-For` is only honored for rate limiting when the direct peer IP is in this allowlist (default empty/disabled).
 
 Never place either secret in source control, the frontend bundle, or issue reports. The API exposes `GET /health` and authenticated `POST /v1/generate`; generation requests accept at most 10 cases each.

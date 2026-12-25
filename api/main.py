@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import hmac
 import inspect
+import ipaddress
 import os
 import threading
 import time
@@ -48,15 +49,74 @@ _rate_buckets: dict[str, list[float]] = defaultdict(list)
 _generate_semaphore = asyncio.Semaphore(int(os.getenv("PROMPTBENCH_MAX_CONCURRENCY", "4")))
 
 
+def _parse_trusted_proxies(raw: str | None) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for item in (raw or "").split(","):
+        entry = item.strip()
+        if not entry:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError:
+            continue
+    return networks
+
+
+def _is_trusted_proxy(
+    ip: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    trusted_networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network],
+) -> bool:
+    return any(ip in net for net in trusted_networks)
+
+
+def _resolve_client_ip(request: Request) -> str:
+    peer_host = request.client.host if request.client and request.client.host else None
+    if not peer_host:
+        return "unknown"
+
+    trusted_networks = _parse_trusted_proxies(os.getenv("PROMPTBENCH_TRUSTED_PROXIES", ""))
+    if not trusted_networks:
+        return peer_host
+
+    try:
+        peer_ip = ipaddress.ip_address(peer_host)
+    except ValueError:
+        return peer_host
+
+    if not _is_trusted_proxy(peer_ip, trusted_networks):
+        return str(peer_ip)
+
+    forwarded_for = request.headers.get("x-forwarded-for", "")
+    if not forwarded_for.strip():
+        return str(peer_ip)
+
+    parts = [part.strip() for part in forwarded_for.split(",") if part.strip()]
+    for raw_hop in reversed(parts):
+        try:
+            hop_ip = ipaddress.ip_address(raw_hop)
+        except ValueError:
+            return str(peer_ip)
+        if not _is_trusted_proxy(hop_ip, trusted_networks):
+            return str(hop_ip)
+
+    return str(peer_ip)
+
+
 def _check_rate_limit(request: Request, authorization: str | None) -> None:
     max_requests = int(os.getenv("PROMPTBENCH_RATE_LIMIT_MAX", "30"))
     window_seconds = float(os.getenv("PROMPTBENCH_RATE_LIMIT_WINDOW", "60"))
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _resolve_client_ip(request)
     token_digest = hashlib.sha256((authorization or "").encode("utf-8")).hexdigest()[:12]
     bucket_key = f"{client_ip}:{token_digest}"
     now = time.monotonic()
     cutoff = now - window_seconds
     with _rate_lock:
+        stale_keys = [
+            key for key, ts_list in _rate_buckets.items()
+            if not any(ts > cutoff for ts in ts_list)
+        ]
+        for key in stale_keys:
+            del _rate_buckets[key]
         timestamps = [ts for ts in _rate_buckets[bucket_key] if ts > cutoff]
         if len(timestamps) >= max_requests:
             _rate_buckets[bucket_key] = timestamps
@@ -118,8 +178,15 @@ async def generate(request: GenerateRequest) -> dict:
     if len(ids) != len(set(ids)):
         raise HTTPException(status_code=422, detail="Case IDs must be unique")
     cases = [TestCase(item.id, item.prompt, {}) for item in request.cases]
+    cancel_event = threading.Event()
     try:
-        extra_kwargs = {"max_tokens": request.max_tokens} if "max_tokens" in inspect.signature(generate_outputs).parameters else {}
+        params = inspect.signature(generate_outputs).parameters
+        extra_kwargs: dict[str, object] = {}
+        if "max_tokens" in params:
+            extra_kwargs["max_tokens"] = request.max_tokens
+        if "cancel_event" in params:
+            extra_kwargs["cancel_event"] = cancel_event
+        timeout_seconds = float(os.getenv("PROMPTBENCH_GENERATE_TIMEOUT", "60.0"))
         async with _generate_semaphore:
             records = await asyncio.wait_for(
                 run_in_threadpool(
@@ -132,10 +199,14 @@ async def generate(request: GenerateRequest) -> dict:
                     2,
                     **extra_kwargs,
                 ),
-                timeout=60.0,
+                timeout=timeout_seconds,
             )
     except asyncio.TimeoutError:
+        cancel_event.set()
         raise HTTPException(status_code=504, detail="Generation request timed out.")
+    except asyncio.CancelledError:
+        cancel_event.set()
+        raise
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     except ProviderError:

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreCase, parseImportDataset, validateRegexPatterns } from '../src/evalUtils.js';
+import { scoreCase, parseImportDataset, parseImportOutputs, validateRegexPatterns } from '../src/evalUtils.js';
 
 test('scoreCase returns score 0 when output is missing or whitespace', () => {
   const res = scoreCase({ id: 'c1', required: ['hello'], forbidden: [], regex: [], forbiddenRegex: [] }, '   ');
@@ -37,4 +37,28 @@ test('parseImportDataset handles JSONL with blank lines and UTF-8 BOM', () => {
   assert.equal(cases.length, 2);
   assert.equal(cases[0].id, 'j1');
   assert.equal(cases[1].id, 'j2');
+});
+
+test('parseImportOutputs handles case-insensitive JSONL extensions', () => {
+  const jsonl = '\uFEFF{"id":"c1","output":"ok"}\n\n{"test_id":"c2","response":"fine"}\n';
+  for (const filename of ['dataset.jsonl', 'dataset.JSONL', 'dataset.Jsonl']) {
+    const res = parseImportOutputs(jsonl, filename);
+    assert.equal(res.count, 2);
+    assert.deepEqual(res.outputs, { c1: 'ok', c2: 'fine' });
+  }
+});
+
+test('parseImportOutputs handles valid JSON formats', () => {
+  const arr = JSON.stringify([{ id: 'a1', output: 'hello' }]);
+  assert.deepEqual(parseImportOutputs(arr, 'outputs.json'), { outputs: { a1: 'hello' }, count: 1 });
+
+  const wrapped = JSON.stringify({ records: [{ id: 'a2', text: 'world' }] });
+  assert.deepEqual(parseImportOutputs(wrapped, 'outputs.JSON'), { outputs: { a2: 'world' }, count: 1 });
+});
+
+test('parseImportOutputs rejects malformed JSONL, empty files, and unsupported extensions', () => {
+  assert.throws(() => parseImportOutputs('{"id":"c1","output":"ok"}\n{bad json', 'dataset.JSONL'), /Malformed JSONL on line 2/);
+  assert.throws(() => parseImportOutputs('   \n  ', 'dataset.jsonl'), /Output file is empty/);
+  assert.throws(() => parseImportOutputs('[{"id":"c1","output":"ok"}]', 'dataset.csv'), /Unsupported output file format/);
+  assert.throws(() => parseImportOutputs('[{"id":"c1"}]', 'dataset.json'), /No valid \{id, output\} records found/);
 });

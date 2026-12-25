@@ -45,6 +45,8 @@ Deploy the **Streamlit UI** (`web_app.py`) and the **FastAPI backend** (`api/mai
      - `PROMPTBENCH_MAX_CONCURRENCY` (optional, default `4`)
      - `PROMPTBENCH_RATE_LIMIT_MAX` (optional, default `30`)
      - `PROMPTBENCH_RATE_LIMIT_WINDOW` (optional, default `60`)
+     - `PROMPTBENCH_TRUSTED_PROXIES` (optional, default empty/disabled): comma-separated IP addresses or CIDRs of trusted reverse proxies. `X-Forwarded-For` is ignored unless `request.client.host` matches this allowlist; when matched, the right-most untrusted valid IP is used for rate limiting.
+     - `PROMPTBENCH_GENERATE_TIMEOUT` (optional, default `60.0` seconds): request timeout for `POST /v1/generate`. When exceeded, a cooperative `threading.Event` cancels pending cases and retry backoffs immediately, while an already in-flight `urllib` socket read finishes within its per-request socket timeout (`45.0`s).
    - **URL:** `https://<api-service>.onrender.com`
 
 ### Pros
