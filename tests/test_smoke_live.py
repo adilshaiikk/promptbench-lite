@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import io
 import json
@@ -221,3 +222,55 @@ def test_combined_streamlit_and_fastapi_urls(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "PASS Streamlit GET /_stcore/health -> 200" in out
     assert "PASS FastAPI POST /v1/generate (auth) -> 200" in out
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "https://app.example.com?foo=bar",
+        "https://app.example.com/?",
+        "https://api.example.com#section",
+        "https://api.example.com/#",
+    ],
+)
+def test_url_with_query_or_fragment_returns_exit_code_2(bad_url, capsys):
+    rc = smoke_live.main(["--streamlit-url", bad_url])
+    assert rc == 2
+    assert "query strings and fragments are not allowed" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("bad_timeout", ["0", "-2.5", "nan", "inf", "-inf"])
+def test_invalid_timeout_returns_exit_code_2(bad_timeout, capsys):
+    rc = smoke_live.main(["--streamlit-url", "https://app.example.com", f"--timeout={bad_timeout}"])
+    assert rc == 2
+    assert "--timeout must be a finite positive number" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("bad_timeout", [0.0, -1.0, float("nan"), float("inf"), float("-inf")])
+def test_direct_request_rejects_invalid_timeout(bad_timeout):
+    with pytest.raises(ValueError, match="Invalid timeout"):
+        smoke_live._request("https://app.example.com/_stcore/health", timeout=bad_timeout)
+
+
+def test_check_rate_limit_defaults_to_false():
+    args = smoke_live.build_parser().parse_args(["--api-url", "https://api.example.com"])
+    assert args.check_rate_limit is False
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        urllib.error.URLError("connection refused"),
+        TimeoutError("timed out"),
+        http.client.RemoteDisconnected("remote end closed connection"),
+        http.client.IncompleteRead(b"partial"),
+    ],
+)
+def test_fastapi_unreachable_service_fails_cleanly(monkeypatch, capsys, exc):
+    def fake_urlopen(req: urllib.request.Request, timeout: float = 15.0):
+        raise exc
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    rc = smoke_live.main(["--api-url", "https://api.example.com"])
+    assert rc == 1
+    assert "FAIL: Request failed" in capsys.readouterr().err

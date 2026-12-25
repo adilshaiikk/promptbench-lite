@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
+import math
 import os
 import sys
 import urllib.error
@@ -17,6 +19,8 @@ def _normalize_base_url(url: str) -> str:
     parsed = urllib.parse.urlsplit(cleaned)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ValueError(f"Invalid URL (expected http:// or https://): {url!r}")
+    if parsed.query or parsed.fragment or "?" in cleaned or "#" in cleaned:
+        raise ValueError(f"Invalid URL (query strings and fragments are not allowed): {url!r}")
     return cleaned
 
 
@@ -28,6 +32,8 @@ def _request(
     payload: dict[str, Any] | None = None,
     timeout: float = 15.0,
 ) -> tuple[int, str]:
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError(f"Invalid timeout (must be finite and positive): {timeout!r}")
     req_headers = dict(headers or {})
     data: bytes | None = None
     if payload is not None:
@@ -46,7 +52,7 @@ def _request(
         raw = exc.read() if hasattr(exc, "read") else b""
         body = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
         return int(exc.code), body
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
         raise RuntimeError(f"Request failed for {method} {url}: {exc}") from exc
 
 
@@ -209,8 +215,8 @@ def main(argv: list[str] | None = None) -> int:
         print("Error: at least one of --streamlit-url or --api-url must be provided.", file=sys.stderr)
         return 2
 
-    if args.timeout <= 0:
-        print("Error: --timeout must be positive.", file=sys.stderr)
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        print("Error: --timeout must be a finite positive number.", file=sys.stderr)
         return 2
 
     if args.rate_limit_attempts <= 0:
