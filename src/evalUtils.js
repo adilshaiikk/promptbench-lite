@@ -267,6 +267,53 @@ export const parseImportDataset = (text, filename = 'cases.json') => {
   return cases;
 };
 
+export const parseImportOutputs = (text, filename = 'outputs.json') => {
+  const cleanText = String(text ?? '').replace(/^\uFEFF/, '');
+  const lower = String(filename || '').trim().toLowerCase();
+  const isJsonl = lower.endsWith('.jsonl');
+  const isJson = lower.endsWith('.json');
+  if (!isJsonl && !isJson) {
+    throw Error('Unsupported output file format. Use .json or .jsonl.');
+  }
+  if (!cleanText.trim()) {
+    throw Error('Output file is empty.');
+  }
+
+  let rows;
+  if (isJsonl) {
+    const lines = cleanText.trim().split(/\r?\n/).filter((line) => line.trim());
+    rows = lines.map((line, index) => {
+      try {
+        return JSON.parse(line);
+      } catch (err) {
+        throw Error(`Malformed JSONL on line ${index + 1}: ${err?.message || 'Invalid JSON'}`);
+      }
+    });
+  } else {
+    const parsed = JSON.parse(cleanText);
+    rows = Array.isArray(parsed) ? parsed : (parsed?.outputs || parsed?.records || []);
+    if (!Array.isArray(rows)) {
+      throw Error('Output file must contain an array of {id, output} records.');
+    }
+  }
+
+  const outputs = {};
+  let count = 0;
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const id = String(row.id || row.test_id || '').trim();
+    const output = row.output ?? row.response ?? row.text;
+    if (id && typeof output === 'string') {
+      outputs[id] = output;
+      count++;
+    }
+  }
+  if (!count) {
+    throw Error('No valid {id, output} records found.');
+  }
+  return { outputs, count };
+};
+
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
 
 const parseRetryAfterMs = (headerValue) => {

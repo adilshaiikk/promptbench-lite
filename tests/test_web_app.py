@@ -246,3 +246,22 @@ def test_charts_fallback_cleanly_when_altair_unavailable(monkeypatch):
     next(button for button in app.button if button.label == "Compare prompt versions").click().run()
     assert not app.exception
     assert any(metric.label == "Baseline pass rate" for metric in app.metric)
+
+
+def test_web_app_displays_authoritative_package_version():
+    import re
+    from importlib.metadata import version as pkg_version
+
+    root = Path(__file__).resolve().parents[1]
+    pyproject_text = (root / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(r'^version\s*=\s*"([^"]+)"', pyproject_text, re.MULTILINE)
+    assert match is not None
+    expected_version = match.group(1)
+    assert pkg_version("promptbench-lite") == expected_version
+
+    web_app_text = (root / "web_app.py").read_text(encoding="utf-8")
+    assert f"v{expected_version}" not in web_app_text
+
+    app = AppTest.from_file(str(root / "web_app.py")).run()
+    assert not app.exception
+    assert any(f"package release v{expected_version}" in item.value for item in app.caption)

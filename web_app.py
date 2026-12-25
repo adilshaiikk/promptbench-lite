@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+from importlib.metadata import PackageNotFoundError, version as pkg_version
 from io import StringIO
 
 try:
@@ -12,12 +13,20 @@ except Exception:  # pragma: no cover - Python 3.14 pandas/altair compatibility 
     alt = None
 import streamlit as st
 
+import promptbench
 from promptbench.core import TestCase, evaluate_all, compare_results, sanitize_csv_cell, summarize
 from promptbench.providers import ProviderError, generate_outputs
 from promptbench.workspace import WorkspaceStore
 from promptbench.web_import import assess_output_coverage, output_coverage_messages, parse_case_upload, parse_output_upload
 from promptbench.web_analytics import filter_results, summarize_failure_reasons
 from promptbench.web_reports import build_html_report
+
+def _package_version() -> str:
+    try:
+        return pkg_version("promptbench-lite")
+    except PackageNotFoundError:
+        return promptbench.__version__
+
 
 st.set_page_config(page_title="PromptBench Lite", page_icon="🧪", layout="wide")
 
@@ -417,7 +426,7 @@ with st.sidebar:
                     st.rerun()
                 except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                     st.error(f"Could not restore project: {exc}")
-    st.caption("Web app preview · live generation · package release v0.8.0")
+    st.caption(f"Web app preview · live generation · package release v{_package_version()}")
 
 if st.button("Run built-in failure-detection test", key="self_test"):
     demo_cases = [
@@ -602,7 +611,6 @@ with tab_eval:
         payload = {"summary":summary,"response_coverage":st.session_state.get("last_coverage", {}),"results":[r.to_dict() for r in st.session_state["last_results"]]}
         st.download_button("Download JSON report", json.dumps(payload, indent=2), "promptbench-report.json", "application/json")
         csv_buffer = StringIO()
-        import csv
         writer = csv.DictWriter(csv_buffer, fieldnames=["Test case","Status","Failures","Output"])
         writer.writeheader()
         writer.writerows([

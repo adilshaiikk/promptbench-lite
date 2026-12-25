@@ -249,3 +249,52 @@ def test_compare_providers_ranks_targets_and_cli(tmp_path):
     ])
     assert args.max_tokens == 2048
     assert len(args.target) == 2
+
+
+def test_generate_outputs_stops_between_cases_when_cancelled(monkeypatch):
+    import threading
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-secret")
+    cancel_event = threading.Event()
+    calls = 0
+
+    def fake_urlopen(request, timeout):
+        nonlocal calls
+        calls += 1
+        cancel_event.set()
+        return FakeResponse({
+            "choices": [{"message": {"content": "answer"}}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+        })
+
+    monkeypatch.setattr(providers.urllib.request, "urlopen", fake_urlopen)
+    cases = [TestCase("c1", "first", {}), TestCase("c2", "second", {})]
+    with pytest.raises(ProviderError, match="cancelled"):
+        generate_outputs(cases, "openai", "model-x", cancel_event=cancel_event)
+    assert calls == 1
+
+
+def test_generate_outputs_aborts_retry_backoff_when_cancelled(monkeypatch):
+    import threading
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-secret")
+    cancel_event = threading.Event()
+    attempts = 0
+
+    def fake_urlopen(request, timeout):
+        nonlocal attempts
+        attempts += 1
+        cancel_event.set()
+        raise urllib.error.URLError("transient")
+
+    monkeypatch.setattr(providers.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(ProviderError, match="cancelled"):
+        generate_outputs(
+            [TestCase("c1", "first", {})],
+            "openai",
+            "model-x",
+            max_attempts=3,
+            retry_backoff=10.0,
+            cancel_event=cancel_event,
+        )
+    assert attempts == 1
