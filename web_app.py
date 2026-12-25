@@ -6,10 +6,13 @@ import json
 import os
 from io import StringIO
 
-import altair as alt
+try:
+    import altair as alt
+except Exception:  # pragma: no cover - Python 3.14 pandas/altair compatibility guard
+    alt = None
 import streamlit as st
 
-from promptbench.core import TestCase, evaluate_all, compare_results, summarize
+from promptbench.core import TestCase, evaluate_all, compare_results, sanitize_csv_cell, summarize
 from promptbench.providers import ProviderError, generate_outputs
 from promptbench.workspace import WorkspaceStore
 from promptbench.web_import import assess_output_coverage, output_coverage_messages, parse_case_upload, parse_output_upload
@@ -164,7 +167,14 @@ hr { border-color:var(--pb-line); margin:1.6rem 0; }
 """, unsafe_allow_html=True)
 
 try:
-    workspace_store = WorkspaceStore()
+    if os.environ.get("PROMPTBENCH_LOCAL_WORKSPACE") == "1" or os.environ.get("PROMPTBENCH_DB_PATH"):
+        workspace_store = WorkspaceStore()
+    else:
+        if "_session_workspace_db" not in st.session_state:
+            import tempfile
+            session_dir = tempfile.mkdtemp(prefix="promptbench-session-")
+            st.session_state["_session_workspace_db"] = os.path.join(session_dir, "workspace.db")
+        workspace_store = WorkspaceStore(st.session_state["_session_workspace_db"])
     workspace_store_error = None
 except (OSError, RuntimeError) as exc:
     workspace_store = None
@@ -233,14 +243,23 @@ def render_outcome_chart(summary):
         {"Outcome": "Passed", "Count": int(summary.get("passed", 0))},
         {"Outcome": "Failed", "Count": int(summary.get("failed", 0))},
     ]
-    chart = alt.Chart(alt.Data(values=data)).mark_bar(size=48, cornerRadiusEnd=6).encode(
-        x=alt.X("Outcome:N", sort=["Passed", "Failed"], title=None, axis=alt.Axis(labelAngle=0)),
-        y=alt.Y("Count:Q", title="Test cases", scale=alt.Scale(domain=[0, max(int(summary.get("total", 0)), 1)]),
-                axis=alt.Axis(tickMinStep=1)),
-        color=alt.Color("Outcome:N", scale=alt.Scale(domain=["Passed", "Failed"], range=["#22a06b", "#dc5b64"]), legend=None),
-        tooltip=[alt.Tooltip("Outcome:N"), alt.Tooltip("Count:Q", title="Test cases")],
-    )
-    st.altair_chart(_polish_chart(chart, 180), use_container_width=True, theme=None)
+    if alt is not None:
+        try:
+            chart = alt.Chart(alt.Data(values=data)).mark_bar(size=48, cornerRadiusEnd=6).encode(
+                x=alt.X("Outcome:N", sort=["Passed", "Failed"], title=None, axis=alt.Axis(labelAngle=0)),
+                y=alt.Y("Count:Q", title="Test cases", scale=alt.Scale(domain=[0, max(int(summary.get("total", 0)), 1)]),
+                        axis=alt.Axis(tickMinStep=1)),
+                color=alt.Color("Outcome:N", scale=alt.Scale(domain=["Passed", "Failed"], range=["#22a06b", "#dc5b64"]), legend=None),
+                tooltip=[alt.Tooltip("Outcome:N"), alt.Tooltip("Count:Q", title="Test cases")],
+            )
+            st.altair_chart(_polish_chart(chart, 180), use_container_width=True, theme=None)
+            return
+        except Exception:
+            pass
+    try:
+        st.bar_chart(data, x="Outcome", y="Count")
+    except Exception:
+        st.caption(f'Passed: {data[0]["Count"]} · Failed: {data[1]["Count"]}')
 
 
 def render_result_browser(results, key_prefix: str):
@@ -271,22 +290,32 @@ def render_failure_reasons(results):
     if not data:
         return
     st.caption("Failure reasons")
-    chart = alt.Chart(alt.Data(values=data)).mark_bar(
-        color="#dc5b64", cornerRadiusEnd=5, height=20
-    ).encode(
-        x=alt.X("Occurrences:Q", title="Failed checks", axis=alt.Axis(tickMinStep=1)),
-        y=alt.Y("Failure reason:N", sort="-x", title=None, axis=alt.Axis(labelLimit=320)),
-        tooltip=[
-            alt.Tooltip("Failure reason:N"),
-            alt.Tooltip("Occurrences:Q", title="Failed checks"),
-            alt.Tooltip("Affected cases:Q"),
-        ],
-    )
-    st.altair_chart(
-        _polish_chart(chart, min(340, max(90, 42 * len(data)))),
-        use_container_width=True,
-        theme=None,
-    )
+    if alt is not None:
+        try:
+            chart = alt.Chart(alt.Data(values=data)).mark_bar(
+                color="#dc5b64", cornerRadiusEnd=5, height=20
+            ).encode(
+                x=alt.X("Occurrences:Q", title="Failed checks", axis=alt.Axis(tickMinStep=1)),
+                y=alt.Y("Failure reason:N", sort="-x", title=None, axis=alt.Axis(labelLimit=320)),
+                tooltip=[
+                    alt.Tooltip("Failure reason:N"),
+                    alt.Tooltip("Occurrences:Q", title="Failed checks"),
+                    alt.Tooltip("Affected cases:Q"),
+                ],
+            )
+            st.altair_chart(
+                _polish_chart(chart, min(340, max(90, 42 * len(data)))),
+                use_container_width=True,
+                theme=None,
+            )
+            return
+        except Exception:
+            pass
+    try:
+        st.bar_chart(data, x="Failure reason", y="Occurrences")
+    except Exception:
+        for row in data:
+            st.caption(f'{row["Failure reason"]}: {row["Occurrences"]} failed checks ({row["Affected cases"]} cases)')
 
 
 def render_comparison_chart(baseline_rate: float, candidate_rate: float):
@@ -294,27 +323,46 @@ def render_comparison_chart(baseline_rate: float, candidate_rate: float):
         {"Version": "Baseline", "Pass rate": baseline_rate},
         {"Version": "Candidate", "Pass rate": candidate_rate},
     ]
-    chart = alt.Chart(alt.Data(values=data)).mark_bar(size=56, cornerRadiusEnd=6).encode(
-        x=alt.X("Version:N", sort=["Baseline", "Candidate"], title=None, axis=alt.Axis(labelAngle=0)),
-        y=alt.Y("Pass rate:Q", title="Pass rate", scale=alt.Scale(domain=[0, 1]),
-                axis=alt.Axis(format=".0%", tickCount=5)),
-        color=alt.Color("Version:N", scale=alt.Scale(domain=["Baseline", "Candidate"], range=["#8b7cf6", "#6657e8"]), legend=None),
-        tooltip=[alt.Tooltip("Version:N"), alt.Tooltip("Pass rate:Q", format=".0%")],
-    )
-    st.altair_chart(_polish_chart(chart, 220), use_container_width=True, theme=None)
+    if alt is not None:
+        try:
+            chart = alt.Chart(alt.Data(values=data)).mark_bar(size=56, cornerRadiusEnd=6).encode(
+                x=alt.X("Version:N", sort=["Baseline", "Candidate"], title=None, axis=alt.Axis(labelAngle=0)),
+                y=alt.Y("Pass rate:Q", title="Pass rate", scale=alt.Scale(domain=[0, 1]),
+                        axis=alt.Axis(format=".0%", tickCount=5)),
+                color=alt.Color("Version:N", scale=alt.Scale(domain=["Baseline", "Candidate"], range=["#8b7cf6", "#6657e8"]), legend=None),
+                tooltip=[alt.Tooltip("Version:N"), alt.Tooltip("Pass rate:Q", format=".0%")],
+            )
+            st.altair_chart(_polish_chart(chart, 220), use_container_width=True, theme=None)
+            return
+        except Exception:
+            pass
+    try:
+        st.bar_chart(data, x="Version", y="Pass rate")
+    except Exception:
+        st.caption(f"Baseline: {baseline_rate:.0%} · Candidate: {candidate_rate:.0%}")
 
 
 def render_pass_rate_trend(data):
-    chart = alt.Chart(alt.Data(values=data)).mark_line(
-        color="#6657e8", strokeWidth=3,
-        point=alt.OverlayMarkDef(filled=True, color="#6657e8", size=65),
-    ).encode(
-        x=alt.X("Run:N", title=None, axis=alt.Axis(labelAngle=-20, labelLimit=180)),
-        y=alt.Y("Pass rate:Q", title="Pass rate", scale=alt.Scale(domain=[0, 1]),
-                axis=alt.Axis(format=".0%", tickCount=5)),
-        tooltip=[alt.Tooltip("Run:N"), alt.Tooltip("Pass rate:Q", format=".0%")],
-    )
-    st.altair_chart(_polish_chart(chart, 200), use_container_width=True, theme=None)
+    if alt is not None:
+        try:
+            chart = alt.Chart(alt.Data(values=data)).mark_line(
+                color="#6657e8", strokeWidth=3,
+                point=alt.OverlayMarkDef(filled=True, color="#6657e8", size=65),
+            ).encode(
+                x=alt.X("Run:N", title=None, axis=alt.Axis(labelAngle=-20, labelLimit=180)),
+                y=alt.Y("Pass rate:Q", title="Pass rate", scale=alt.Scale(domain=[0, 1]),
+                        axis=alt.Axis(format=".0%", tickCount=5)),
+                tooltip=[alt.Tooltip("Run:N"), alt.Tooltip("Pass rate:Q", format=".0%")],
+            )
+            st.altair_chart(_polish_chart(chart, 200), use_container_width=True, theme=None)
+            return
+        except Exception:
+            pass
+    try:
+        st.line_chart(data, x="Run", y="Pass rate")
+    except Exception:
+        for row in data:
+            st.caption(f'{row["Run"]}: {row["Pass rate"]:.0%}')
 
 with st.sidebar:
     st.subheader("Quick guide")
@@ -369,7 +417,7 @@ with st.sidebar:
                     st.rerun()
                 except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                     st.error(f"Could not restore project: {exc}")
-    st.caption("Web app preview · live generation · package release remains v0.7.0")
+    st.caption("Web app preview · live generation · package release v0.8.0")
 
 if st.button("Run built-in failure-detection test", key="self_test"):
     demo_cases = [
@@ -449,10 +497,10 @@ with tab_eval:
         writer.writeheader()
         for item in export_cases:
             writer.writerow({
-                "id": item.id,
-                "prompt": item.prompt,
-                "required phrases": ", ".join(item.checks.get("must_contain", [])),
-                "forbidden phrases": ", ".join(item.checks.get("must_not_contain", [])),
+                "id": sanitize_csv_cell(item.id),
+                "prompt": sanitize_csv_cell(item.prompt),
+                "required phrases": sanitize_csv_cell(", ".join(item.checks.get("must_contain", []))),
+                "forbidden phrases": sanitize_csv_cell(", ".join(item.checks.get("must_not_contain", []))),
                 "minimum characters": item.checks.get("min_chars"),
             })
         st.download_button(
@@ -557,7 +605,10 @@ with tab_eval:
         import csv
         writer = csv.DictWriter(csv_buffer, fieldnames=["Test case","Status","Failures","Output"])
         writer.writeheader()
-        writer.writerows(result_rows(st.session_state["last_results"]))
+        writer.writerows([
+            {key: sanitize_csv_cell(val) for key, val in row.items()}
+            for row in result_rows(st.session_state["last_results"])
+        ])
         st.download_button("Download CSV report", csv_buffer.getvalue(), "promptbench-report.csv", "text/csv")
         st.download_button(
             "Download HTML report",
@@ -583,7 +634,7 @@ with tab_generate:
     model_defaults = {
         "openai": "gpt-4.1-mini",
         "anthropic": "claude-3-5-haiku-latest",
-        "gemini": "gemini-2.0-flash",
+        "gemini": "gemini-2.5-flash",
     }
     model = st.text_input("Model", value=model_defaults[provider], key=f"live_model_{provider}")
     key_names = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}
@@ -598,16 +649,14 @@ with tab_generate:
                 raise ValueError("Enter a model identifier.")
             if not api_key.strip():
                 raise ValueError(f"Enter your {provider.title()} API key.")
-            env_name = key_names[provider]
-            previous_key = os.environ.get(env_name)
-            try:
-                os.environ[env_name] = api_key.strip()
-                records = generate_outputs(cases, provider, model.strip(), temperature=float(temperature), timeout=float(timeout))
-            finally:
-                if previous_key is None:
-                    os.environ.pop(env_name, None)
-                else:
-                    os.environ[env_name] = previous_key
+            records = generate_outputs(
+                cases,
+                provider,
+                model.strip(),
+                temperature=float(temperature),
+                timeout=float(timeout),
+                api_key=api_key.strip(),
+            )
             generated_outputs = {record.id: record.output for record in records}
             generated_results = evaluate_all(cases, generated_outputs)
             st.session_state["live_results"] = generated_results

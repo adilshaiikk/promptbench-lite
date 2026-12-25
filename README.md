@@ -8,9 +8,11 @@ A lightweight toolkit for repeatable prompt evaluation across hosted LLM provide
 
 ## Capabilities
 
-- Generate outputs with OpenAI, Anthropic, and Gemini.
-- Deterministic phrase, regex, and length checks.
-- Compare baseline and candidate outputs.
+- Generate outputs with OpenAI, Anthropic (with configurable `max_tokens`), and Gemini, or compare multiple `provider:model` targets side by side.
+- Deterministic phrase, regex, and length checks with CSV formula injection sanitization.
+- Compare baseline and candidate outputs and enforce regression thresholds (`promptbench regress` / `compare --fail-on-regression`).
+- Pure-stdlib RAG evaluation (`promptbench rag`): document chunking, TF-IDF retrieval, Precision@K, Recall@K, MRR, and faithfulness scoring.
+- Unified dataset importers supporting JSONL, CSV, JSON arrays, and `promptbench-lite/v1` exports from PromptBench.
 - Model-assisted semantic scoring for correctness, relevance, completeness, and (when references are supplied) groundedness.
 - Judge explanations and flags for potential unsupported claims.
 - JSON, CSV, and HTML deterministic reports; JSON semantic-judge reports.
@@ -106,6 +108,24 @@ Reference file for groundedness checks:
 promptbench compare examples/sample_cases.jsonl examples/sample_outputs.jsonl examples/sample_outputs_candidate.jsonl --report comparison.json
 ```
 
+Enforce regression thresholds (exits non-zero when pass rate, drop, or new-failure thresholds fail):
+
+```bash
+promptbench regress examples/sample_cases.jsonl examples/sample_outputs.jsonl examples/sample_outputs_candidate.jsonl --min-pass-rate 0.8 --max-drop 0.0 --max-new-failures 0 --report regression.json
+```
+
+Compare multiple providers side by side:
+
+```bash
+promptbench compare-providers examples/sample_cases.jsonl --target openai:gpt-4.1-mini --target anthropic:claude-3-5-haiku-latest --max-tokens 1024 --report providers.json
+```
+
+Evaluate RAG retrieval and faithfulness over local `.txt`/`.md` documents:
+
+```bash
+promptbench rag rag_cases.jsonl --docs ./docs --top-k 3 --faithfulness-threshold 0.6 --report rag-report.json
+```
+
 ## Score interpretation and limitations
 
 Each semantic dimension is scored from 0.0 to 1.0. The overall score is the mean of correctness, relevance, and completeness; groundedness is included when a reference is provided. Scores below 0.7 are counted in the report as below threshold. This is a configurable heuristic, not a calibrated benchmark.
@@ -135,7 +155,15 @@ python -m build
 python -m twine check dist/*
 ```
 
-GitHub Actions tests Python 3.10–3.13 and validates package artifacts.
+For the React web workspace (`src/`):
+
+```bash
+npm install
+node --test tests/frontend.test.mjs
+npm run build
+```
+
+GitHub Actions tests Python 3.10–3.13, validates package artifacts, and runs `node --test tests/frontend.test.mjs` plus `npm run build`.
 
 ## License
 
@@ -178,16 +206,16 @@ The React web workspace is hosted at https://promptbench-lite.amplify.app. It su
 - Duplicating test cases, searching datasets, and clearing model responses when starting a fresh evaluation.
 - Browser-local deterministic checks for required and forbidden phrases, regular expressions, and response length.
 - JSON and CSV evaluation exports, run snapshots, test-level score insights, and regression monitoring against the latest saved evaluation.
-- Free hosted text generation through the Pollinations legacy OpenAI-compatible endpoint. No API key or payment setup is required by the web client; the endpoint is third-party, rate-limited, and may change availability.
+- Free hosted text generation through the Pollinations legacy OpenAI-compatible endpoint (`https://text.pollinations.ai/openai`), called directly from the browser one prompt at a time. No API key or payment setup is required by the web client; the endpoint is third-party, rate-limited, and may change availability.
 
 The hosted browser workspace stores its project data in that browser's local storage. It does not currently provide account login, cloud synchronization, or shared team workspaces. Back up the workspace before clearing browser data or moving to another device. Generation sends prompt text to Pollinations, a third-party service; do not submit confidential or personal data.
 
 ### Optional Gemini API deployment configuration
 
-The optional Gemini FastAPI service is separate from the keyless free-generation workflow in the React frontend. If you choose to use that backend, configure these environment variables in the API host's private service settings:
+The optional Gemini FastAPI service (`api/main.py`) is separate from the keyless Pollinations workflow in the React frontend; the browser React app uses Pollinations directly and does not call `/v1/generate`. If you choose to deploy or call that standalone backend, configure these environment variables in the API host's private service settings:
 
 - `GEMINI_API_KEY`: Gemini API key used only by the server.
-- `PROMPTBENCH_ACCESS_TOKEN`: a separate, strong access token required by the web client.
+- `PROMPTBENCH_ACCESS_TOKEN`: a separate, strong bearer access token required by API callers.
 - `CORS_ALLOWED_ORIGINS`: comma-separated allowed frontend origins (optional; defaults include the hosted frontend and localhost Vite origin).
 
-Never place either secret in source control, the frontend bundle, or issue reports. The API exposes `GET /health` and authenticated `POST /v1/generate`; generation requests accept at most 10 cases each. The web client automatically batches larger test sets.
+Never place either secret in source control, the frontend bundle, or issue reports. The API exposes `GET /health` and authenticated `POST /v1/generate`; generation requests accept at most 10 cases each.

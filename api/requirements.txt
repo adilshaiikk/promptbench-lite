@@ -1,2 +1,5 @@
+# Install from repo root with: pip install -e ".[api]"
+# Or, when installing from inside api/, uncomment: -e ..
+# Alternatively, install the published promptbench-lite package.
 fastapi>=0.115,<1
 uvicorn[standard]>=0.30,<1

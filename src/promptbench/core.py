@@ -10,6 +10,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
 
 class DataError(ValueError):
     """Raised when input data is invalid."""
@@ -46,11 +48,19 @@ class ComparisonResult:
     candidate_failures: tuple[str, ...]
 
 
+def sanitize_csv_cell(value: Any) -> str:
+    """Prefix leading spreadsheet formula trigger characters to prevent CSV injection."""
+    text = "" if value is None else str(value)
+    if text.startswith(_CSV_FORMULA_PREFIXES):
+        return "'" + text
+    return text
+
+
 def _read_jsonl(path: str | Path) -> list[dict[str, Any]]:
     records = []
     source = Path(path)
     try:
-        lines = source.read_text(encoding="utf-8").splitlines()
+        lines = source.read_text(encoding="utf-8-sig").splitlines()
     except OSError as exc:
         raise DataError(f"Cannot read {source}: {exc}") from exc
     for line_number, raw in enumerate(lines, 1):
@@ -66,26 +76,135 @@ def _read_jsonl(path: str | Path) -> list[dict[str, Any]]:
     return records
 
 
+def _interpolate_vars(template: str, variables: dict[str, Any]) -> str:
+    if not variables:
+        return template
+    return re.sub(
+        r"\{\{(\w+)\}\}",
+        lambda match: str(variables[match.group(1)]) if match.group(1) in variables else match.group(0),
+        template,
+    )
+
+
+def extract_case_records(payload: Any) -> list[dict[str, Any]]:
+    """Extract raw case dictionaries from JSON arrays, wrapper objects, or promptbench-lite/v1 payloads."""
+    if isinstance(payload, list):
+        return payload
+    if not isinstance(payload, dict):
+        raise DataError("JSON dataset must be an array of cases or an object with a 'cases' array.")
+
+    if isinstance(payload.get("cases"), list):
+        return payload["cases"]
+    if isinstance(payload.get("test_cases"), list):
+        return payload["test_cases"]
+
+    if payload.get("format") == "promptbench-lite/v1":
+        raw_vars = payload.get("variables", {})
+        if isinstance(raw_vars, str) and raw_vars.strip():
+            try:
+                raw_vars = json.loads(raw_vars)
+            except json.JSONDecodeError:
+                raw_vars = {}
+        variables = raw_vars if isinstance(raw_vars, dict) else {}
+        legacy_cases = []
+        for variant_id, key in (("variant-a", "promptA"), ("variant-b", "promptB")):
+            raw_prompt = payload.get(key)
+            if isinstance(raw_prompt, str) and raw_prompt.strip():
+                legacy_cases.append(
+                    {
+                        "id": variant_id,
+                        "prompt": _interpolate_vars(raw_prompt, variables),
+                        "checks": {},
+                        "tags": ["promptbench", variant_id],
+                    }
+                )
+        if legacy_cases:
+            return legacy_cases
+        raise DataError("Dataset has no test cases.")
+
+    if "id" in payload and "prompt" in payload:
+        return [payload]
+
+    raise DataError("JSON dataset must be an array of cases or an object with a 'cases' array.")
+
+
 def _string_list(value: Any, field: str, case_id: str) -> list[str]:
     if not isinstance(value, list) or any(not isinstance(x, str) for x in value):
         raise DataError(f"Case {case_id!r}: {field} must be a list of strings")
     return value
 
 
+def _normalize_checks(item: dict[str, Any], case_id: str) -> dict[str, Any]:
+    raw_checks = item.get("checks")
+    if raw_checks is None:
+        checks: dict[str, Any] = {}
+    elif isinstance(raw_checks, dict):
+        checks = dict(raw_checks)
+    else:
+        raise DataError(f"Case {case_id!r}: checks must be an object")
+
+    aliases = (
+        ("must_contain", ("required", "must_contain")),
+        ("must_not_contain", ("forbidden", "must_not_contain")),
+        ("matches_regex", ("regex", "matches_regex")),
+        ("must_not_match_regex", ("forbiddenRegex", "must_not_match_regex")),
+    )
+    for canonical, keys in aliases:
+        if canonical not in checks:
+            for key in keys:
+                if key in item and item[key] is not None:
+                    checks[canonical] = item[key]
+                    break
+
+    for canonical, keys in (("min_chars", ("minChars", "min_chars")), ("max_chars", ("maxChars", "max_chars"))):
+        if canonical not in checks:
+            for key in keys:
+                if key in item and item[key] is not None:
+                    if isinstance(item[key], bool):
+                        raise DataError(f"Case {case_id!r}: {key} must be an integer, not a boolean")
+                    if item[key] != 0:
+                        checks[canonical] = item[key]
+                    break
+        elif isinstance(checks[canonical], bool):
+            raise DataError(f"Case {case_id!r}: {canonical} must be an integer, not a boolean")
+    return checks
+
+
 def load_cases(path: str | Path) -> list[TestCase]:
+    source = Path(path)
+    if source.suffix.lower() == ".json":
+        try:
+            text = source.read_text(encoding="utf-8-sig")
+        except OSError as exc:
+            raise DataError(f"Cannot read {source}: {exc}") from exc
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise DataError(f"{source}: invalid JSON: {exc.msg}") from exc
+        raw_records = extract_case_records(payload)
+    else:
+        raw_records = _read_jsonl(source)
+
     cases, seen = [], set()
-    for index, item in enumerate(_read_jsonl(path), 1):
-        case_id, prompt, checks = item.get("id"), item.get("prompt"), item.get("checks", {})
-        tags = item.get("tags", [])
+    for index, item in enumerate(raw_records, 1):
+        if not isinstance(item, dict):
+            raise DataError(f"Record {index}: each test case must be an object")
+        case_id, prompt = item.get("id"), item.get("prompt")
         if not isinstance(case_id, str) or not case_id.strip():
             raise DataError(f"Record {index}: id must be a non-empty string")
         if case_id in seen:
             raise DataError(f"Duplicate test case id: {case_id}")
         if not isinstance(prompt, str):
             raise DataError(f"Case {case_id!r}: prompt must be a string")
-        if not isinstance(checks, dict):
-            raise DataError(f"Case {case_id!r}: checks must be an object")
+
+        checks = _normalize_checks(item, case_id)
+        tags = item.get("tags")
+        if tags is None and isinstance(item.get("tag"), str) and item["tag"].strip():
+            tags = [item["tag"].strip()]
+        elif tags is None:
+            tags = []
         tags = _string_list(tags, "tags", case_id)
+
         for field in ("must_contain", "must_not_contain", "matches_regex", "must_not_match_regex"):
             if field in checks:
                 values = _string_list(checks[field], field, case_id)
@@ -104,6 +223,8 @@ def load_cases(path: str | Path) -> list[TestCase]:
             raise DataError(f"Case {case_id!r}: min_chars cannot exceed max_chars")
         seen.add(case_id)
         cases.append(TestCase(case_id, prompt, checks, tuple(tags)))
+    if not cases:
+        raise DataError(f"{source}: no test cases found")
     return cases
 
 
@@ -152,7 +273,16 @@ def evaluate_all(cases: Iterable[TestCase], outputs: dict[str, str]) -> list[Eva
 
 def compare_results(baseline: Iterable[EvaluationResult], candidate: Iterable[EvaluationResult]) -> list[ComparisonResult]:
     """Compare pass/fail outcomes. Ties mean both pass or both fail."""
-    left, right = {r.id: r for r in baseline}, {r.id: r for r in candidate}
+    left: dict[str, EvaluationResult] = {}
+    for r in baseline:
+        if r.id in left:
+            raise DataError(f"Duplicate baseline result id: {r.id}")
+        left[r.id] = r
+    right: dict[str, EvaluationResult] = {}
+    for r in candidate:
+        if r.id in right:
+            raise DataError(f"Duplicate candidate result id: {r.id}")
+        right[r.id] = r
     if left.keys() != right.keys():
         raise DataError("Baseline and candidate must contain the same test case IDs")
     rows = []
@@ -167,8 +297,12 @@ def summarize(results: Iterable[EvaluationResult]) -> dict[str, int | float]:
     items = list(results)
     total = len(items)
     passed = sum(item.passed for item in items)
-    return {"total": total, "passed": passed, "failed": total - passed,
-            "pass_rate": round(passed / total, 4) if total else 0.0}
+    return {
+        "total": total,
+        "passed": passed,
+        "failed": total - passed,
+        "pass_rate": round(passed / total, 4) if total else 0.0,
+    }
 
 
 def write_csv_report(results: Iterable[EvaluationResult], path: str | Path) -> None:
@@ -176,8 +310,12 @@ def write_csv_report(results: Iterable[EvaluationResult], path: str | Path) -> N
         writer = csv.DictWriter(handle, fieldnames=["id", "passed", "failures", "output"])
         writer.writeheader()
         for result in results:
-            writer.writerow({"id": result.id, "passed": result.passed,
-                             "failures": " | ".join(result.failures), "output": result.output or ""})
+            writer.writerow({
+                "id": sanitize_csv_cell(result.id),
+                "passed": result.passed,
+                "failures": sanitize_csv_cell(" | ".join(result.failures)),
+                "output": sanitize_csv_cell(result.output or ""),
+            })
 
 
 def write_html_report(results: Iterable[EvaluationResult], path: str | Path, title: str = "PromptBench Lite report") -> None:

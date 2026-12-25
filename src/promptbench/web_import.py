@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .core import DataError, extract_case_records
+
 
 def _phrases(value: Any) -> str:
     if value is None:
@@ -30,19 +32,39 @@ def _minimum(value: Any) -> Any:
     return parsed
 
 
+def _non_empty_text(value: Any) -> str:
+    if value is None or isinstance(value, bool):
+        return ""
+    return str(value).strip()
+
+
 def _case_row(item: Any, index: int) -> dict[str, Any]:
     if not isinstance(item, dict):
         raise ValueError(f"Test case {index} must be a JSON object.")
     checks = item.get("checks") or {}
     if not isinstance(checks, dict):
         raise ValueError(f"Checks for test case {index} must be a JSON object.")
-    case_id = str(item.get("id", "")).strip()
-    prompt = str(item.get("prompt", "")).strip()
+    case_id = _non_empty_text(item.get("id")) or _non_empty_text(item.get("test_id"))
+    prompt = _non_empty_text(item.get("prompt")) or _non_empty_text(item.get("input"))
     if not case_id or not prompt:
         raise ValueError(f"Test case {index} needs both an id and a prompt.")
-    required = item.get("required phrases", item.get("required_phrases", checks.get("must_contain", [])))
-    forbidden = item.get("forbidden phrases", item.get("forbidden_phrases", checks.get("must_not_contain", [])))
-    minimum = item.get("minimum characters", item.get("minimum_characters", checks.get("min_chars")))
+    required = item.get(
+        "required phrases",
+        item.get("required_phrases", item.get("required", item.get("must_contain", checks.get("must_contain", [])))),
+    )
+    forbidden = item.get(
+        "forbidden phrases",
+        item.get("forbidden_phrases", item.get("forbidden", item.get("must_not_contain", checks.get("must_not_contain", [])))),
+    )
+    minimum = item.get(
+        "minimum characters",
+        item.get(
+            "minimum_characters",
+            item.get("min_chars", item.get("minChars", checks.get("min_chars"))),
+        ),
+    )
+    if minimum == 0 and "min_chars" not in checks and item.get("minChars") == 0:
+        minimum = None
     return {
         "id": case_id,
         "prompt": prompt,
@@ -53,7 +75,7 @@ def _case_row(item: Any, index: int) -> dict[str, Any]:
 
 
 def parse_case_upload(content: bytes, filename: str) -> list[dict[str, Any]]:
-    """Parse and normalize a JSON array, JSONL file, or CSV into editor rows."""
+    """Parse and normalize a JSON array, promptbench-lite/v1 JSON, JSONL, or CSV into editor rows."""
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
@@ -64,9 +86,10 @@ def parse_case_upload(content: bytes, filename: str) -> list[dict[str, Any]]:
             payload = json.loads(text)
         except json.JSONDecodeError as exc:
             raise ValueError(f"Invalid JSON dataset: {exc.msg}.") from exc
-        items = payload if isinstance(payload, list) else payload.get("cases") if isinstance(payload, dict) else None
-        if not isinstance(items, list):
-            raise ValueError("JSON dataset must be an array of cases or an object with a 'cases' array.")
+        try:
+            items = extract_case_records(payload)
+        except DataError as exc:
+            raise ValueError(str(exc)) from exc
     elif suffix == ".jsonl":
         items = []
         for line_number, line in enumerate(text.splitlines(), 1):
@@ -138,7 +161,7 @@ def parse_output_upload(content: bytes, filename: str) -> list[dict[str, str]]:
     for index, item in enumerate(items, 1):
         if not isinstance(item, dict):
             raise ValueError(f"Response {index} must be a JSON object.")
-        case_id = str(item.get("id", "")).strip()
+        case_id = _non_empty_text(item.get("id"))
         if not case_id:
             raise ValueError(f"Response {index} needs an id.")
         if "output" not in item and "response" not in item:

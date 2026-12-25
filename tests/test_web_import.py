@@ -33,6 +33,8 @@ def test_imports_jsonl_and_flat_csv_rows():
     ("content", "filename", "message"),
     [
         (b'{"cases":[{"id":"x"}]}', "cases.json", "needs both an id and a prompt"),
+        (b'[{"id":null,"prompt":"Hello"}]', "cases.json", "needs both an id and a prompt"),
+        (b'[{"id":"x","prompt":null}]', "cases.json", "needs both an id and a prompt"),
         (b'{"id":', "cases.jsonl", "Invalid JSON on line 1"),
         (b"id,prompt,minimum characters\nx,Prompt,-1\n", "cases.csv", "non-negative whole number"),
         (b'[]', "cases.json", "no test cases"),
@@ -75,6 +77,7 @@ def test_imports_json_output_maps_and_response_alias():
     ("content", "filename", "message"),
     [
         (b'[{"output":"missing id"}]', "outputs.json", "needs an id"),
+        (b'[{"id":null,"output":"missing id"}]', "outputs.json", "needs an id"),
         (b'[{"id":"case-1"}]', "outputs.json", "needs an output field"),
         (b'[{"id":"case-1","output":3}]', "outputs.json", "must be text"),
         (b'[{"id":"same","output":"A"},{"id":"same","output":"B"}]', "outputs.json", "must be unique"),
@@ -109,3 +112,52 @@ def test_formats_missing_and_unexpected_output_messages():
         "Unused response IDs: extra-case.",
     ]
     assert output_coverage_messages(assess_output_coverage(["case-1"], ["case-1"])) == []
+
+
+def test_imports_promptbench_lite_v1_cases_and_legacy_payload():
+    v1_payload = {
+        "format": "promptbench-lite/v1",
+        "version": 1,
+        "cases": [
+            {
+                "id": "variant-a",
+                "prompt": "Explain Aether OS",
+                "checks": {"must_contain": ["Aether"], "min_chars": 15},
+            },
+            {
+                "id": "variant-b",
+                "prompt": "Summarize Aether OS",
+                "required": ["Summarize"],
+                "forbidden": ["secret"],
+                "minChars": 10,
+            },
+        ],
+    }
+    rows = parse_case_upload(json.dumps(v1_payload).encode(), "promptbench-lite.json")
+    assert rows == [
+        {
+            "id": "variant-a",
+            "prompt": "Explain Aether OS",
+            "required phrases": "Aether",
+            "forbidden phrases": "",
+            "minimum characters": 15,
+        },
+        {
+            "id": "variant-b",
+            "prompt": "Summarize Aether OS",
+            "required phrases": "Summarize",
+            "forbidden phrases": "secret",
+            "minimum characters": 10,
+        },
+    ]
+
+    legacy_payload = {
+        "format": "promptbench-lite/v1",
+        "promptA": "Pitch {{product}}",
+        "promptB": "Explain {{product}}",
+        "variables": '{"product":"Aether"}',
+    }
+    legacy_rows = parse_case_upload(json.dumps(legacy_payload).encode(), "legacy.json")
+    assert [r["id"] for r in legacy_rows] == ["variant-a", "variant-b"]
+    assert legacy_rows[0]["prompt"] == "Pitch Aether"
+    assert legacy_rows[1]["prompt"] == "Explain Aether"
