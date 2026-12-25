@@ -175,4 +175,14 @@ test('App.jsx and styles.css implement error notices, nav accessibility, multi-r
   assert.match(appSource, /localStorage/);
   assert.match(appSource, /Streamlit/);
   assert.match(appSource, /CLI/);
+
+  // 5. Test case editor modal has dialog semantics, Escape handling, and focus management
+  assert.match(appSource, /role="dialog"/);
+  assert.match(appSource, /aria-modal="true"/);
+  assert.match(appSource, /aria-labelledby="case-modal-title"/);
+  assert.match(appSource, /id="case-modal-title"/);
+  assert.match(appSource, /aria-label="Close test case editor"/);
+  assert.match(appSource, /e\.key==='Escape'/);
+  assert.match(appSource, /e\.key!=='Tab'/);
+  assert.match(appSource, /modalTriggerRef/);
 });
