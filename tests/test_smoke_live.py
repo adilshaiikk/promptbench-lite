@@ -412,6 +412,9 @@ def test_normalize_base_url_rejects_query_strings_and_fragments(bad_url):
         "https://",
         "https://:8000",
         "https://[::1",
+        "https://example.com:abc",
+        "https://example.com:99999",
+        "https://example.com:0",
     ],
 )
 def test_normalize_base_url_rejects_invalid_schemes_and_malformed_urls(bad_url):

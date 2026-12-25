@@ -34,6 +34,12 @@ def _normalize_base_url(url: str) -> str:
         raise ValueError(f"Invalid URL (expected http:// or https:// with a valid hostname): {url!r}")
     if parsed.query or parsed.fragment or "?" in cleaned or "#" in cleaned:
         raise ValueError(f"Invalid URL (query strings and fragments are not allowed): {url!r}")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"Invalid URL (invalid port): {exc}") from None
+    if port is not None and not (1 <= port <= 65535):
+        raise ValueError("Invalid URL (port must be between 1 and 65535)")
     return cleaned
 
 
