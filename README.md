@@ -120,11 +120,23 @@ Compare multiple providers side by side:
 promptbench compare-providers examples/sample_cases.jsonl --target openai:gpt-4.1-mini --target anthropic:claude-3-5-haiku-latest --max-tokens 1024 --report providers.json
 ```
 
-Evaluate RAG retrieval and faithfulness over local `.txt`/`.md` documents:
+Evaluate RAG retrieval and faithfulness over local `.txt`/`.md` documents from the repository root:
 
 ```bash
-promptbench rag rag_cases.jsonl --docs ./docs --top-k 3 --faithfulness-threshold 0.6 --report rag-report.json
+promptbench rag examples/rag_cases.jsonl --docs ./examples/docs --top-k 3 --faithfulness-threshold 0.6 --report rag-report.json
 ```
+
+## Interface comparison (CLI vs. React vs. Streamlit)
+
+| Capability | CLI (`promptbench`) | React web workspace (`src/`) | Streamlit web app (`web_app.py`) |
+| --- | --- | --- | --- |
+| **Storage & persistence** | Local files (`.jsonl`, `.csv`, `.json`, `.html`) | Browser `localStorage` (`pb-workspace`) + JSON backup/restore | Local SQLite (`.promptbench/workspace.sqlite3`) + JSON backup/restore |
+| **Deterministic checks** | Phrases, regex, min/max chars, CSV formula sanitization | Phrases, multi-pattern regex, min/max chars, CSV formula sanitization | Phrases, min/max chars (regex & RAG remain CLI-focused) |
+| **Model generation** | OpenAI, Anthropic, Gemini via env var API keys | Free keyless Pollinations endpoint (rate-limited, non-confidential data) | OpenAI, Anthropic, Gemini via session API keys |
+| **Regression & comparison** | `compare`, `regress` (CI exit codes), `compare-providers` | Run history snapshots + regression monitor vs. latest run | Saved run trend charts + baseline/candidate comparison |
+| **Semantic judge & RAG** | `judge` (LLM-as-a-judge) + `rag` (TF-IDF, P@K, R@K, MRR, faithfulness) | Not included (deterministic checks only) | Not included (deterministic checks + live generation) |
+| **Best suited for** | CI/CD gates, batch runs, RAG & semantic evaluation | Zero-setup browser editing, quick checks, portable backups | Interactive team/local sessions with BYO provider keys & SQLite history |
+| **Key limitations** | Terminal-only; sequential API calls | Data stays in one browser; no account/cloud sync | Public free hosts (e.g. Render free tier) use ephemeral disks |
 
 ## Score interpretation and limitations
 

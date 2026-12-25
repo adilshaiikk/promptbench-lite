@@ -1,0 +1,3 @@
+{"id":"rag-refund-01","question":"How long do full refunds take to process?","relevant_chunk_ids":["refund_policy.md#chunk-0"],"expected_keywords":["refunds","30 days"],"expected_facts":["Full refunds are processed within 30 days"]}
+{"id":"rag-reset-02","question":"How long before a password reset link expires?","relevant_chunk_ids":["password_reset.txt#chunk-0"],"expected_keywords":["15 minutes","password reset"],"expected_facts":["Password reset links expire after 15 minutes"]}
+{"id":"rag-hours-03","question":"When is live customer support available?","relevant_chunk_ids":["support_hours.txt#chunk-0"],"expected_keywords":["Monday","Friday","9:00 AM"],"expected_facts":["Monday through Friday from 9:00 AM to 5:00 PM UTC"]}

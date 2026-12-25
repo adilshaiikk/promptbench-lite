@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreCase, parseImportDataset, parseImportOutputs, parseImportPackage, validateRegexPatterns } from '../src/evalUtils.js';
+import { readFileSync } from 'node:fs';
+import {
+  cleanRegexList,
+  formatCount,
+  formatRegexList,
+  parseImportDataset,
+  parseImportOutputs,
+  parseImportPackage,
+  parseRegexList,
+  scoreCase,
+  validateRegexPatterns
+} from '../src/evalUtils.js';
 
 test('scoreCase returns score 0 when output is missing or whitespace', () => {
   const res = scoreCase({ id: 'c1', required: ['hello'], forbidden: [], regex: [], forbiddenRegex: [] }, '   ');
@@ -119,4 +130,49 @@ test('parseImportDataset falls back to rawPrompt/messages and blocks __proto__ i
   assert.equal(legacyCases.length, 2);
   assert.equal(legacyCases[0].prompt, 'Test LegacyApp');
   assert.equal(legacyCases[0].rawPrompt, 'Test {{product}}');
+});
+
+test('formatCount handles singular and plural labels accurately', () => {
+  assert.equal(formatCount(0, 'test case'), '0 test cases');
+  assert.equal(formatCount(1, 'test case'), '1 test case');
+  assert.equal(formatCount(2, 'test case'), '2 test cases');
+  assert.equal(formatCount(1, 'prompt'), '1 prompt');
+  assert.equal(formatCount(3, 'response'), '3 responses');
+});
+
+test('multi-regex helpers preserve multiple patterns with commas and pipes', () => {
+  const patterns = ['\\d{1,3}|[A-Z]+', 'foo|bar,baz', '\\b\\w+\\b'];
+  const serialized = formatRegexList(patterns);
+  assert.equal(serialized, '\\d{1,3}|[A-Z]+\nfoo|bar,baz\n\\b\\w+\\b');
+  assert.deepEqual(parseRegexList(`${serialized}\n   \n`), patterns);
+  assert.deepEqual(cleanRegexList(['  ', ...patterns, '']), patterns);
+});
+
+test('App.jsx and styles.css implement error notices, nav accessibility, multi-regex editing, and local mode docs', () => {
+  const appSource = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  const cssSource = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+
+  // 1. Error notices use alert semantics, error icon, and dedicated error styling
+  assert.match(appSource, /role=\{notice\.tone==='error'\?'alert':'status'\}/);
+  assert.match(appSource, /aria-live=\{notice\.tone==='error'\?'assertive':'polite'\}/);
+  assert.match(appSource, /<AlertCircle/);
+  assert.match(appSource, /showError\('Import failed: '/);
+  assert.match(appSource, /showError\('Output import failed: '/);
+  assert.match(appSource, /showError\('Restore failed: '/);
+  assert.match(cssSource, /\.notice\.error\{/);
+
+  // 2. All six sidebar navigation buttons have aria-label and title
+  assert.match(appSource, /aria-label=\{n\}\s+title=\{n\}/);
+
+  // 3. Edit modal supports multi-regex without [0] truncation
+  assert.equal(/\(edit\.(?:regex|forbiddenRegex)\|\|\[\]\)\[0\]/.test(appSource), false);
+  assert.match(appSource, /formatRegexList\(edit\.regex\)/);
+  assert.match(appSource, /formatRegexList\(edit\.forbiddenRegex\)/);
+  assert.match(appSource, /cleanRegexList\(edit\.regex\)/);
+  assert.match(appSource, /cleanRegexList\(edit\.forbiddenRegex\)/);
+
+  // 4. Local mode explanation covers localStorage, Streamlit, and CLI
+  assert.match(appSource, /localStorage/);
+  assert.match(appSource, /Streamlit/);
+  assert.match(appSource, /CLI/);
 });
