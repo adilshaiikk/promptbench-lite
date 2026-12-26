@@ -1,0 +1,46 @@
+name: Ecosystem Verification
+
+on:
+  pull_request:
+    paths:
+      - 'src/evalUtils.js'
+      - 'scripts/ecosystem_verify.mjs'
+      - '.github/workflows/ecosystem-verify.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Cross-product verification (NEURAL, SIGNAL, Integration)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: promptbench-lite
+      - uses: actions/checkout@v4
+        with:
+          repository: adilshaiikk/prompt-bench
+          path: prompt-bench
+      - uses: actions/checkout@v4
+        with:
+          repository: adilshaiikk/neural-viz
+          ref: feat/p0-p1-audit-upgrades
+          path: neural-viz
+      - uses: actions/checkout@v4
+        with:
+          repository: adilshaiikk/signal-rf
+          ref: feat/p0-p1-audit-upgrades
+          path: signal-rf
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run ecosystem verification suite
+        run: node promptbench-lite/scripts/ecosystem_verify.mjs --out=ecosystem-verify-results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ecosystem-verify-results
+          path: ecosystem-verify-results.json
+          retention-days: 7
