@@ -459,10 +459,25 @@ export function createIdentityClient(options = {}) {
     return getValidSession();
   }
 
+  function rethrowEmailRateLimit(err, message) {
+    if (err?.status === 429) {
+      const rateErr = new Error(message);
+      rateErr.status = 429;
+      rateErr.retryable = true;
+      throw rateErr;
+    }
+    throw err;
+  }
+
   async function signUp({ email, password, metadata = {}, emailRedirectTo } = {}) {
     const body = { email, password, data: metadata };
     if (emailRedirectTo) body.email_redirect_to = emailRedirectTo;
-    const data = await request('/auth/v1/signup', { method: 'POST', body });
+    let data;
+    try {
+      data = await request('/auth/v1/signup', { method: 'POST', body });
+    } catch (err) {
+      rethrowEmailRateLimit(err, 'Email rate limit exceeded. Please wait before creating another account or requesting a verification email.');
+    }
     const session = data?.access_token ? normalizeSession(data) : null;
     if (session) {
       writeStoredSession(session, false);
@@ -506,7 +521,11 @@ export function createIdentityClient(options = {}) {
   async function resetPasswordForEmail(email, { redirectTo } = {}) {
     const body = { email };
     if (redirectTo) body.redirect_to = redirectTo;
-    await request('/auth/v1/recover', { method: 'POST', body });
+    try {
+      await request('/auth/v1/recover', { method: 'POST', body });
+    } catch (err) {
+      rethrowEmailRateLimit(err, 'Email rate limit exceeded. Please wait before requesting another password reset link.');
+    }
     return true;
   }
 
@@ -517,13 +536,7 @@ export function createIdentityClient(options = {}) {
       await request('/auth/v1/resend', { method: 'POST', body });
       return { ok: true };
     } catch (err) {
-      if (err?.status === 429) {
-        const rateErr = new Error('Email rate limit exceeded. Please wait before requesting another confirmation email.');
-        rateErr.status = 429;
-        rateErr.retryable = true;
-        throw rateErr;
-      }
-      throw err;
+      rethrowEmailRateLimit(err, 'Email rate limit exceeded. Please wait before requesting another confirmation email.');
     }
   }
 
