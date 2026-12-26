@@ -114,3 +114,34 @@ No PR merged, no draft converted to ready, no release/tag published, no producti
 - Latest CI run 52011877171 and Verify v0.7 run 52011877113 and Ecosystem Verification run 52011877112: **SUCCESS**.
 
 These changes remain unmerged and confined to existing feature branches.
+
+
+## Further parallel hardening and latest CI confirmation
+
+### Ecosystem immutable lock refresh
+The audit found that the ecosystem lock and workflow were still checking out older sibling-repository commits. Updated both `scripts/ecosystem-lock.json` and `.github/workflows/ecosystem-verify.yml` to the latest verified immutable SHAs:
+- PromptBench: `943c7be4186836fdf470f4687157572719e1021d`
+- NEURAL: `ea97a5bd6fb10925183a6ae765b04556679eb7a9`
+- SIGNAL: `64f307652e2b4d7e4e11ece4c44cf58aa1eb73c4`
+
+The workflow now validates the current hardened sibling revisions rather than stale commits.
+
+### PromptBench auth rate-limit parity
+- Added a dedicated regression test for HTTP 429 during signup and password reset.
+- Both must return `status === 429`, `retryable === true`, and a clear rate-limit message.
+- Latest PromptBench PR #7 head: `ad727f5f2c109f9e6d43e37ee17828a9c76b6ee6`.
+- CI run 52012245380: **SUCCESS**.
+
+### PromptBench Lite latest CI after lock refresh
+- Latest PromptBench Lite head: `502fc49d551b126958dd7c03dfac07254dc833c6`.
+- General CI run 52012141653: **SUCCESS**.
+- Verify v0.7 run 52012141811: **SUCCESS**.
+- Ecosystem Verification run 52012141671: **SUCCESS**, using the refreshed immutable lock and latest sibling SHAs.
+
+### Remaining latest heads
+- NEURAL: `ea97a5bd6fb10925183a6ae765b04556679eb7a9`, CI SUCCESS.
+- SIGNAL: `64f307652e2b4d7e4e11ece4c44cf58aa1eb73c4`, CI SUCCESS.
+- Babel: `ceb45f45b5c3cee960c9fb64dd43728312627130`, CI SUCCESS.
+- AETHER OS: `bd16e6974b83d13f63a6ad49bb8c9205ae1cfb67`, CI SUCCESS.
+
+All work remains on open feature PRs; no merge or production action was performed.
