@@ -185,4 +185,11 @@ test('App.jsx and styles.css implement error notices, nav accessibility, multi-r
   assert.match(appSource, /e\.key==='Escape'/);
   assert.match(appSource, /e\.key!=='Tab'/);
   assert.match(appSource, /modalTriggerRef/);
+
+  // 6. Local mode popover handles Escape, outside click, aria-expanded, and trigger focus restoration
+  assert.match(appSource, /localInfoWrapRef/);
+  assert.match(appSource, /localInfoBtnRef/);
+  assert.match(appSource, /aria-expanded=\{showLocalInfo\}/);
+  assert.match(appSource, /addEventListener\('mousedown',onPointerDown\)/);
+  assert.match(appSource, /localInfoBtnRef\.current\?\.focus\(\)/);
 });
