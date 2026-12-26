@@ -539,6 +539,16 @@ export function createIdentityClient(options = {}) {
     return data;
   }
 
+  async function updateEmail(newEmail, { emailRedirectTo } = {}) {
+    const body = { email: String(newEmail || '').trim() };
+    if (emailRedirectTo) body.email_redirect_to = emailRedirectTo;
+    const data = await authedRequest('/auth/v1/user', {
+      method: 'PUT',
+      body
+    });
+    return data;
+  }
+
   async function getProfile(uid) {
     const rows = await authedRequest(`/rest/v1/profiles?id=eq.${encodeURIComponent(uid)}&select=*`);
     const row = Array.isArray(rows) ? rows[0] || null : null;
@@ -844,6 +854,7 @@ export function createIdentityClient(options = {}) {
     resetPasswordForEmail,
     resendConfirmation,
     updatePassword,
+    updateEmail,
     getProfile,
     upsertProfile,
     getPreferences,

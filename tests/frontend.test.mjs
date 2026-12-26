@@ -384,3 +384,65 @@ test('index.html CSP and App.jsx Account modal meet security and accessibility r
   assert.match(appSource, /pb_lite_workspaces|saveCloudWorkspace/);
   assert.match(appSource, /localStorage\[&quot;pb-workspace&quot;\]/);
 });
+
+test('Phase 3 identity hardening: resendConfirmation 429, updateEmail, deleteAvatar retryable cleanup, deleteAccount, and UI controls', async () => {
+  const sessionStore = new Map();
+  sessionStore.set('pb-identity-session', JSON.stringify({
+    access_token: 'tok-1',
+    refresh_token: 'ref-1',
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: 'u-p3', email: 'p3@example.com' }
+  }));
+  const mem = (m) => ({ getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) });
+
+  let delAttempts = 0;
+  let edgeCalled = false;
+  const client = createIdentityClient({
+    globalConfig: { supabaseUrl: 'https://test.supabase.co', supabaseAnonKey: 'anon-key' },
+    sessionStorage: mem(sessionStore),
+    localStorage: mem(new Map()),
+    fetch: async (url, init) => {
+      if (url.includes('/auth/v1/resend')) {
+        return new Response(JSON.stringify({ msg: 'rate limit' }), { status: 429, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.includes('/auth/v1/user') && init?.method === 'PUT') {
+        return new Response(JSON.stringify({ id: 'u-p3', email: 'new@example.com' }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.includes('/storage/v1/object/list/avatars')) {
+        return new Response(JSON.stringify([{ name: 'avatar.png' }]), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.includes('/storage/v1/object/avatars/') && init?.method === 'DELETE') {
+        delAttempts += 1;
+        if (delAttempts === 1) {
+          return new Response(JSON.stringify({ message: 'storage error' }), { status: 500, headers: { 'content-type': 'application/json' } });
+        }
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.includes('/rest/v1/profiles') && init?.method === 'PATCH') {
+        return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.includes('/functions/v1/delete-account')) {
+        edgeCalled = true;
+        return new Response(JSON.stringify({ ok: true, deletedUserId: 'u-p3' }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+  });
+
+  await assert.rejects(() => client.resendConfirmation('p3@example.com'), err => err.status === 429 && err.retryable === true);
+  const updated = await client.updateEmail('new@example.com');
+  assert.equal(updated.email, 'new@example.com');
+
+  await assert.rejects(() => client.deleteAvatar('u-p3'), err => err.retryable === true && err.stage === 'storage_cleanup');
+  const delRes = await client.deleteAccount();
+  assert.equal(delRes.ok, true);
+  assert.equal(edgeCalled, true);
+  assert.equal(client.getSession(), null);
+
+  const appSource = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  assert.match(appSource, /Resend confirmation/);
+  assert.match(appSource, /Remove avatar/);
+  assert.match(appSource, /Update email/);
+  assert.match(appSource, /Export my data/);
+  assert.match(appSource, /Delete account/);
+});

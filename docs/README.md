@@ -20,4 +20,5 @@ Welcome to the PromptBench Lite (`v0.8.0`) documentation.
 - [Import, Export & Compatibility](import-export.md) — Dataset formats, workspace backups (`promptbench-web-workspace`, `promptbench-project`), and `promptbench-lite/v1` compatibility.
 - [Architecture](architecture.md) — Component boundaries, data flow, storage, and security model.
 - [Deployment](deployment.md) — AWS Amplify static hosting, optional Streamlit/Render (`render.yaml`), optional FastAPI service, and CI workflows. Also see [Deployment Architecture](DEPLOYMENT_ARCHITECTURE.md).
+- [Unified Identity & Cloud Sync](unified-identity.md) — Supabase PKCE auth, profile sync, consent-based migration, privacy, and account deletion.
 - [Troubleshooting](troubleshooting.md) — Common errors, exit codes, provider issues, and browser/SQLite recovery.
