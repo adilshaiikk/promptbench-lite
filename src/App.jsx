@@ -20,7 +20,7 @@ const saveDownload=(name,data,type)=>{const u=URL.createObjectURL(new Blob([data
 function App(){
 const [data,setData]=useState(initial),[tab,setTab]=useState('Overview'),[query,setQuery]=useState(''),[edit,setEdit]=useState(null),[modalError,setModalError]=useState(''),[notice,setNotice]=useState(null),[showLocalInfo,setShowLocalInfo]=useState(false),[model,setModel]=useState('openai-fast'),[temperature,setTemperature]=useState(0.4),[generating,setGenerating]=useState(false),[genMeta,setGenMeta]=useState(null),[genProgress,setGenProgress]=useState(''),file=useRef(null),outputFile=useRef(null),workspaceFile=useRef(null),modalRef=useRef(null),modalFirstInputRef=useRef(null),modalTriggerRef=useRef(null),localInfoWrapRef=useRef(null),localInfoBtnRef=useRef(null);
 const identityConfigured=identityClient.isConfigured();
-const [session,setSession]=useState(()=>identityClient.getSession()),[profile,setProfile]=useState(null),[avatarPreviewUrl,setAvatarPreviewUrl]=useState(''),[showAccountModal,setShowAccountModal]=useState(false),[accountTab,setAccountTab]=useState('signin'),[rememberMe,setRememberMe]=useState(()=>identityClient.isPersistentSession()),[authEmail,setAuthEmail]=useState(''),[authPassword,setAuthPassword]=useState(''),[newPassword,setNewPassword]=useState(''),[verificationNotice,setVerificationNotice]=useState(''),[accountBusy,setAccountBusy]=useState(false),[accountError,setAccountError]=useState(''),[accountSuccess,setAccountSuccess]=useState(''),[profileForm,setProfileForm]=useState({username:'',display_name:'',bio:'',avatar_url:''}),[migrationConsent,setMigrationConsent]=useState(false),[migrationBusy,setMigrationBusy]=useState(false),[migrationError,setMigrationError]=useState(''),[migrationDismissed,setMigrationDismissed]=useState(false),[migrationVerified,setMigrationVerified]=useState(false),[syncBusy,setSyncBusy]=useState(false),accountModalRef=useRef(null),accountFirstInputRef=useRef(null),accountTriggerRef=useRef(null),avatarFileRef=useRef(null);
+const [session,setSession]=useState(()=>identityClient.getSession()),[profile,setProfile]=useState(null),[avatarPreviewUrl,setAvatarPreviewUrl]=useState(''),[showAccountModal,setShowAccountModal]=useState(false),[accountTab,setAccountTab]=useState('signin'),[rememberMe,setRememberMe]=useState(()=>identityClient.isPersistentSession()),[authEmail,setAuthEmail]=useState(''),[authPassword,setAuthPassword]=useState(''),[newPassword,setNewPassword]=useState(''),[newEmail,setNewEmail]=useState(''),[verificationNotice,setVerificationNotice]=useState(''),[accountBusy,setAccountBusy]=useState(false),[accountError,setAccountError]=useState(''),[accountSuccess,setAccountSuccess]=useState(''),[profileForm,setProfileForm]=useState({username:'',display_name:'',bio:'',avatar_url:''}),[migrationConsent,setMigrationConsent]=useState(false),[migrationBusy,setMigrationBusy]=useState(false),[migrationError,setMigrationError]=useState(''),[migrationDismissed,setMigrationDismissed]=useState(false),[migrationVerified,setMigrationVerified]=useState(false),[syncBusy,setSyncBusy]=useState(false),accountModalRef=useRef(null),accountFirstInputRef=useRef(null),accountTriggerRef=useRef(null),avatarFileRef=useRef(null);
 useEffect(()=>{try{localStorage.setItem('pb-workspace',JSON.stringify(data))}catch{}},[data]);
 const isModalOpen=Boolean(edit);
 const closeModal=()=>{setModalError('');setEdit(null)};
@@ -225,6 +225,54 @@ setNewPassword('');
 setAccountSuccess('Password updated.');
 }catch(err){setAccountError(err.message)}finally{setAccountBusy(false)}
 };
+const handleUpdateEmail=async()=>{
+if(!newEmail||!newEmail.includes('@')){setAccountError('Enter a valid email address.');return}
+setAccountError('');setAccountSuccess('');setAccountBusy(true);
+try{
+await identityClient.updateEmail(newEmail.trim());
+setNewEmail('');
+setAccountSuccess('Email change requested. Check your new inbox to confirm.');
+}catch(err){setAccountError(err.message)}finally{setAccountBusy(false)}
+};
+const handleResendConfirmation=async()=>{
+if(!authEmail.trim()){setAccountError('Enter your email address first.');return}
+setAccountError('');setAccountSuccess('');setAccountBusy(true);
+try{
+await identityClient.resendConfirmation(authEmail.trim());
+setAccountSuccess('Confirmation email resent to '+authEmail.trim()+'.');
+}catch(err){setAccountError(err.message)}finally{setAccountBusy(false)}
+};
+const handleDeleteAvatar=async()=>{
+if(!session?.user?.id)return;
+setAccountError('');setAccountSuccess('');setAccountBusy(true);
+try{
+await identityClient.deleteAvatar(session.user.id,profileForm.avatar_url);
+setProfileForm(p=>({...p,avatar_url:''}));
+setAvatarPreviewUrl('');
+setAccountSuccess('Avatar removed.');
+}catch(err){setAccountError(err.message)}finally{setAccountBusy(false)}
+};
+const handleExportAccountData=()=>{
+const payload={
+exportedAt:new Date().toISOString(),
+product:'promptbench-lite',
+user:session?.user?{id:session.user.id,email:session.user.email}:null,
+profile:profile||profileForm,
+workspace:data
+};
+saveDownload('promptbench-lite-account-export.json',JSON.stringify(payload,null,2));
+setAccountSuccess('Account data exported as JSON.');
+};
+const handleDeleteAccount=async()=>{
+if(!session?.user?.id)return;
+if(!window.confirm('Permanently delete your account, profile, avatar, and all cloud workspaces across all three NVM products? Local browser data is unaffected, and external backups may retain deleted records until rotated.'))return;
+setAccountError('');setAccountSuccess('');setAccountBusy(true);
+try{
+await identityClient.deleteAccount();
+setSession(null);setProfile(null);setAvatarPreviewUrl('');setAccountTab('signin');
+showSuccess('Account permanently deleted.');
+}catch(err){setAccountError(err.message||'Account deletion failed. You can retry.')}finally{setAccountBusy(false)}
+};
 const handleAvatarUpload=async f=>{
 if(!f||!session?.user?.id)return;
 setAccountError('');setAccountSuccess('');setAccountBusy(true);
@@ -288,7 +336,7 @@ return <div className="shell"><aside className="sidebar"><div className="brand">
 {!identityConfigured?<div className="notice info"><ShieldCheck size={17} aria-hidden="true"/><span>Cloud identity is not configured in this build (<code>VITE_SUPABASE_URL</code> / <code>VITE_SUPABASE_ANON_KEY</code>). Running in local-only mode with browser storage.</span></div>:<>
 {accountError&&<div className="modal-error" role="alert">{accountError}</div>}
 {accountSuccess&&<div className="notice" role="status">{accountSuccess}</div>}
-{verificationNotice&&<div className="notice info" role="status">{verificationNotice}</div>}
+{verificationNotice&&<div className="notice info" role="status"><span>{verificationNotice}</span>{authEmail.trim()&&<button type="button" className="link" disabled={accountBusy} onClick={handleResendConfirmation}>Resend confirmation</button>}</div>}
 {!session?.user?<>
 <div className="account-tabs" role="tablist" aria-label="Authentication options">
 <button type="button" role="tab" aria-selected={accountTab==='signin'} className={accountTab==='signin'?'active':''} onClick={()=>{setAccountError('');setAccountTab('signin')}}>Sign in</button>
@@ -316,13 +364,15 @@ return <div className="shell"><aside className="sidebar"><div className="brand">
 <button type="button" role="tab" aria-selected={accountTab==='sync'} className={accountTab==='sync'?'active':''} onClick={()=>{setAccountError('');setAccountTab('sync')}}>Cloud sync</button>
 </div>
 {accountTab==='profile'&&<form onSubmit={handleSaveProfile}>
-<div className="avatar-row"><div className="user-avatar lg">{avatarPreviewUrl?<img src={avatarPreviewUrl} alt="Profile avatar"/>:userInitials}</div><div><button ref={accountFirstInputRef} type="button" className="btn secondary" disabled={accountBusy} onClick={()=>avatarFileRef.current?.click()}><Upload size={14} aria-hidden="true"/>Upload avatar</button><small className="field-hint">PNG, JPEG, or WebP up to 2 MiB (SVG blocked)</small></div><input ref={avatarFileRef} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={e=>{if(e.target.files?.[0])handleAvatarUpload(e.target.files[0]);e.target.value=''}}/></div>
+<div className="avatar-row"><div className="user-avatar lg">{avatarPreviewUrl?<img src={avatarPreviewUrl} alt="Profile avatar"/>:userInitials}</div><div><div className="sync-actions"><button ref={accountFirstInputRef} type="button" className="btn secondary" disabled={accountBusy} onClick={()=>avatarFileRef.current?.click()}><Upload size={14} aria-hidden="true"/>Upload avatar</button>{(avatarPreviewUrl||profileForm.avatar_url)&&<button type="button" className="btn secondary" disabled={accountBusy} onClick={handleDeleteAvatar}>Remove avatar</button>}</div><small className="field-hint">PNG, JPEG, or WebP up to 2 MiB (SVG blocked)</small></div><input ref={avatarFileRef} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={e=>{if(e.target.files?.[0])handleAvatarUpload(e.target.files[0]);e.target.value=''}}/></div>
 <div className="formgrid">
 <label>Username<input value={profileForm.username} onChange={e=>setProfileForm({...profileForm,username:e.target.value})} placeholder="username"/></label>
 <label>Display name<input value={profileForm.display_name} onChange={e=>setProfileForm({...profileForm,display_name:e.target.value})} placeholder="Your name"/></label>
 </div>
 <label>Bio<textarea value={profileForm.bio} onChange={e=>setProfileForm({...profileForm,bio:e.target.value})} placeholder="Short bio"/></label>
 <div className="password-box"><label>Update password<input type="password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} placeholder="New password (optional)"/></label><button type="button" className="btn secondary" disabled={accountBusy||!newPassword} onClick={handleUpdatePassword}>Update password</button></div>
+<div className="password-box"><label>Update email<input type="email" value={newEmail} onChange={e=>setNewEmail(e.target.value)} placeholder="New email address (optional)"/></label><button type="button" className="btn secondary" disabled={accountBusy||!newEmail} onClick={handleUpdateEmail}>Update email</button></div>
+<div className="sync-actions"><button type="button" className="btn secondary" disabled={accountBusy} onClick={handleExportAccountData}><ArrowDownToLine size={14} aria-hidden="true"/>Export my data</button><button type="button" className="btn secondary danger" disabled={accountBusy} onClick={handleDeleteAccount}><Trash2 size={14} aria-hidden="true"/>Delete account</button></div>
 <div className="modalfoot spread"><div className="logout-group"><button type="button" className="btn secondary" disabled={accountBusy} onClick={()=>handleSignOut('local')}><LogOut size={14} aria-hidden="true"/>Log out</button><button type="button" className="btn secondary" disabled={accountBusy} onClick={()=>handleSignOut('global')}>Log out all devices</button></div><button type="submit" className="btn primary" disabled={accountBusy}><Check size={15} aria-hidden="true"/>Save profile</button></div>
 </form>}
 {accountTab==='sync'&&<div className="sync-panel">
