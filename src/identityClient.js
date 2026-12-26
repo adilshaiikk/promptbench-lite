@@ -510,6 +510,23 @@ export function createIdentityClient(options = {}) {
     return true;
   }
 
+  async function resendConfirmation(email, { emailRedirectTo } = {}) {
+    const body = { type: 'signup', email: String(email || '').trim() };
+    if (emailRedirectTo) body.options = { email_redirect_to: emailRedirectTo };
+    try {
+      await request('/auth/v1/resend', { method: 'POST', body });
+      return { ok: true };
+    } catch (err) {
+      if (err?.status === 429) {
+        const rateErr = new Error('Email rate limit exceeded. Please wait before requesting another confirmation email.');
+        rateErr.status = 429;
+        rateErr.retryable = true;
+        throw rateErr;
+      }
+      throw err;
+    }
+  }
+
   async function updatePassword(newPassword) {
     const data = await authedRequest('/auth/v1/user', {
       method: 'PUT',
@@ -605,6 +622,57 @@ export function createIdentityClient(options = {}) {
 
     const signedUrl = await getAvatarSignedUrl(objectPath);
     return { path: objectPath, signedUrl, mime: verifiedMime };
+  }
+
+  async function deleteAvatar(uid, objectPath) {
+    const targets = [];
+    if (objectPath) {
+      targets.push(String(objectPath).replace(/^\/+/, '').replace(/^avatars\//, ''));
+    } else {
+      const listed = await authedRequest('/storage/v1/object/list/avatars', {
+        method: 'POST',
+        body: { prefix: `${uid}/`, limit: 100, offset: 0 }
+      });
+      if (Array.isArray(listed)) {
+        for (const item of listed) {
+          if (item?.name) targets.push(`${uid}/${item.name}`);
+        }
+      }
+    }
+
+    for (const relPath of targets) {
+      try {
+        await authedRequest(`/storage/v1/object/avatars/${relPath}`, { method: 'DELETE' });
+      } catch (err) {
+        if (err?.status !== 404) {
+          const cleanupErr = new Error(`Avatar storage cleanup failed (${err?.message || 'unknown error'}). Retryable.`);
+          cleanupErr.retryable = true;
+          cleanupErr.stage = 'storage_cleanup';
+          throw cleanupErr;
+        }
+      }
+    }
+
+    await authedRequest(`/rest/v1/profiles?id=eq.${encodeURIComponent(uid)}`, {
+      method: 'PATCH',
+      body: { avatar_path: null, updated_at: new Date().toISOString() }
+    });
+    return { ok: true, deletedPaths: targets };
+  }
+
+  async function deleteAccount() {
+    const { session } = await restoreSession();
+    const uid = session?.user?.id;
+    if (!uid) {
+      throw new Error('Authentication required to delete account.');
+    }
+    await deleteAvatar(uid);
+    await authedRequest('/functions/v1/delete-account', {
+      method: 'POST',
+      body: { confirm: true }
+    });
+    clearStoredSession();
+    return { ok: true, deletedUserId: uid };
   }
 
   async function migrateLocalBatch(workspace, explicitFingerprint) {
@@ -774,6 +842,7 @@ export function createIdentityClient(options = {}) {
     signInWithPassword,
     signOut,
     resetPasswordForEmail,
+    resendConfirmation,
     updatePassword,
     getProfile,
     upsertProfile,
@@ -781,6 +850,8 @@ export function createIdentityClient(options = {}) {
     upsertPreferences,
     uploadAvatar,
     getAvatarSignedUrl,
+    deleteAvatar,
+    deleteAccount,
     migrateLocalBatch,
     getLastMigratedFingerprint,
     loadCloudWorkspace,
