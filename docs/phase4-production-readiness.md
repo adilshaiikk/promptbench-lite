@@ -189,9 +189,9 @@ Users have two export paths:
 
 ## 12. Email Configuration (SMTP 429 + Gated Signup)
 
-- **Supabase built-in SMTP:** Limited to **2–4 emails/hour** and intended for testing only. Users quickly hit HTTP `429` (`email rate limit exceeded`) during bursts.
+- **Supabase built-in SMTP:** Limited to **2 emails/hour (org members only)** and intended for testing only. Users quickly hit HTTP `429` (`email rate limit exceeded`) during bursts.
 - **Client handling:** `identityClient.js` catches HTTP `429` in `signUp()`, `resetPasswordForEmail()`, and `resendConfirmation()` and throws a retryable `Error` (`status = 429`, `retryable = true`) with a clear wait-and-retry message.
-- **Recommended ₹0/month Custom SMTP option:** **Brevo Free** (300 emails/day via `smtp-relay.brevo.com:587`) with a verified sender/domain and proper SPF/DKIM/DMARC records before opening public signup.
+- **Recommended ₹0/month Custom SMTP options:** **Brevo Free** (300 emails/day via `smtp-relay.brevo.com:587`) or **Resend Free** (3,000/month, 100/day) — both **require an owned custom domain** with SPF/DKIM/DMARC records (sending from `@gmail.com` fails DMARC alignment). Without a custom domain, **Gmail App Password SMTP** (500 recipients/day) is suitable only for closed-beta/invite-only testing; **MailerSend Free** requires a card on file and manual approval.
 - **Gated-registration strategy:** Until Custom SMTP is verified in production, keep public self-registration gated or limited to invited testers so confirmation/reset flows do not exhaust the built-in hourly limit.
 - **Do not commit SMTP credentials** anywhere in git or frontend env vars; configure them strictly inside Supabase Dashboard -> **Authentication -> SMTP Settings**.
 
@@ -248,7 +248,7 @@ To test cloud identity locally without affecting production, copy [`.env.example
 | Symptom | Likely Cause | Resolution |
 | --- | --- | --- |
 | Account modal says cloud identity is not configured | `VITE_SUPABASE_URL` or `VITE_SUPABASE_ANON_KEY` missing at build time | Set both in `.env.local` (dev) or Amplify Console (prod), then rebuild (`npm run build`). |
-| Email rate limit exceeded (`429`) | Supabase built-in SMTP (2–4 emails/hr) exhausted | Wait before retrying, configure Custom SMTP (e.g., Brevo Free), and keep public signup gated. |
+| Email rate limit exceeded (`429`) | Supabase built-in SMTP (2 emails/hr, org members only) exhausted | Wait before retrying, configure Custom SMTP (e.g., Brevo/Resend Free with a custom domain), and keep public signup gated. |
 | Session expired unexpectedly | Token expired, refresh failed, or transient network error during refresh | Local `pb-workspace` is preserved; sign in again to resume cloud sync. |
 | Avatar upload rejected | File `> 2 MiB`, SVG/XML payload, or mismatched magic bytes | Use a valid PNG, JPEG, or WebP image under 2 MiB. |
 | Avatar deletion / account deletion fails at `storage_cleanup` | Transient Storage API error | Retry **Remove avatar** or **Delete account**; operation is idempotent. |
