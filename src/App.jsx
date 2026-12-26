@@ -253,6 +253,8 @@ setAccountSuccess('Avatar removed.');
 }catch(err){setAccountError(err.message)}finally{setAccountBusy(false)}
 };
 const handleExportAccountData=()=>{
+setAccountError('');setAccountSuccess('');
+try{
 const payload={
 exportedAt:new Date().toISOString(),
 product:'promptbench-lite',
@@ -262,6 +264,7 @@ workspace:data
 };
 saveDownload('promptbench-lite-account-export.json',JSON.stringify(payload,null,2));
 setAccountSuccess('Account data exported as JSON.');
+}catch(err){setAccountError(err?.message||'Account data export failed. Please try again.')}
 };
 const handleDeleteAccount=async()=>{
 if(!session?.user?.id)return;

@@ -113,6 +113,7 @@ See [docs/import-export.md](docs/import-export.md) for `promptbench-lite/v1` fie
 - [Architecture](docs/architecture.md)
 - [Deployment](docs/deployment.md) ([Deployment Architecture Notes](docs/DEPLOYMENT_ARCHITECTURE.md))
 - [Unified Identity & Cloud Sync](docs/unified-identity.md)
+- [Phase 4 Production Readiness Guide](docs/phase4-production-readiness.md)
 - [Troubleshooting](docs/troubleshooting.md)
 
 ## Known Limitations

@@ -21,4 +21,5 @@ Welcome to the PromptBench Lite (`v0.8.0`) documentation.
 - [Architecture](architecture.md) — Component boundaries, data flow, storage, and security model.
 - [Deployment](deployment.md) — AWS Amplify static hosting, optional Streamlit/Render (`render.yaml`), optional FastAPI service, and CI workflows. Also see [Deployment Architecture](DEPLOYMENT_ARCHITECTURE.md).
 - [Unified Identity & Cloud Sync](unified-identity.md) — Supabase PKCE auth, profile sync, consent-based migration, privacy, and account deletion.
+- [Phase 4 Production Readiness Guide](phase4-production-readiness.md) — Complete production-readiness spec, security/privacy model, SMTP limits, backup/DR, deployment, troubleshooting, and operational runbook.
 - [Troubleshooting](troubleshooting.md) — Common errors, exit codes, provider issues, and browser/SQLite recovery.
