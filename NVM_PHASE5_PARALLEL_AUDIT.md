@@ -145,3 +145,33 @@ The workflow now validates the current hardened sibling revisions rather than st
 - AETHER OS: `bd16e6974b83d13f63a6ad49bb8c9205ae1cfb67`, CI SUCCESS.
 
 All work remains on open feature PRs; no merge or production action was performed.
+
+
+## Packaging CI and security-diff pass
+
+### PromptBench Lite package installation smoke test
+- Pinned `actions/checkout` and `actions/setup-node` in the main CI workflow to immutable verified SHAs.
+- Extended the Python 3.13 packaging job to build wheel/sdist, run `twine check`, install the built wheel into a fresh virtual environment, import `promptbench`, and execute `promptbench --help`.
+- This is a clean wheel-install/CLI smoke test, not a PyPI publish.
+- Latest PromptBench Lite head: `0ded27f838a6721708091d129a4f8177e9432fbd`.
+- General CI run 52012386982: **SUCCESS**.
+- Verify v0.7 run 52012386999: **SUCCESS**.
+- Ecosystem Verification run 52012386985: **SUCCESS**, with latest locked sibling SHAs.
+
+### PromptBench auth regression
+- Latest PromptBench head: `ad727f5f2c109f9e6d43e37ee17828a9c76b6ee6`.
+- CI run 52012245380: **SUCCESS**.
+- Dedicated signup and password-reset 429 tests added.
+
+### Heuristic secret-pattern scan of six PR diffs
+Scanned all six current PR diffs for private-key headers, AWS access-key patterns, JWT-shaped strings, service-role assignments and likely hardcoded API/SMTP credentials. No matches were found.
+
+This is a targeted pattern scan only; it does not replace GitHub secret scanning or an external credential audit.
+
+### Latest PromptBench Lite PR #34 head and checks
+- `0ded27f838a6721708091d129a4f8177e9432fbd`
+- CI: SUCCESS
+- Verify v0.7: SUCCESS
+- Ecosystem Verification: SUCCESS
+
+All latest changes remain unmerged.
