@@ -5,23 +5,23 @@
     "prompt-bench": {
       "repository": "adilshaiikk/prompt-bench",
       "url": "https://github.com/adilshaiikk/prompt-bench.git",
-      "ref": "feat/phase4-production-readiness (PR #7)",
-      "commit": "981c11e35b1623d82d3d9fe9d9eeb43431f1d80e",
-      "reason": "Verified Phase 4B HEAD with 43/43 passing tests and green CI."
+      "ref": "feat/phase4-production-readiness (PR #7 latest verified head)",
+      "commit": "943c7be4186836fdf470f4687157572719e1021d",
+      "reason": "Latest PR #7 head; 43/43 tests and CI successful."
     },
     "neural-viz": {
       "repository": "adilshaiikk/neural-viz",
       "url": "https://github.com/adilshaiikk/neural-viz.git",
-      "ref": "feat/p0-p1-audit-upgrades (PR #1 DRAFT)",
-      "commit": "e67fc0975a09ae255892d781adde1b9ad747d0ef",
-      "reason": "Verified HEAD with 13/13 passing tests and green CI."
+      "ref": "feat/p0-p1-audit-upgrades (PR #1 latest verified head)",
+      "commit": "ea97a5bd6fb10925183a6ae765b04556679eb7a9",
+      "reason": "Latest PR #1 head includes finite dataset validation and browser workload limits; CI successful."
     },
     "signal-rf": {
       "repository": "adilshaiikk/signal-rf",
       "url": "https://github.com/adilshaiikk/signal-rf.git",
-      "ref": "feat/p0-p1-audit-upgrades (PR #1 DRAFT)",
-      "commit": "2e231ebf75838056dddb651e8d72c7c5625f1f9b",
-      "reason": "Verified HEAD with 11/11 passing tests and green CI."
+      "ref": "feat/p0-p1-audit-upgrades (PR #1 latest verified head)",
+      "commit": "64f307652e2b4d7e4e11ece4c44cf58aa1eb73c4",
+      "reason": "Latest PR #1 head includes FM polarity and invalid deviation input regression coverage; CI successful."
     }
   }
 }
