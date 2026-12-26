@@ -92,3 +92,25 @@ These cannot be performed with the currently connected GitHub-only tools. Do not
 ## Authorization boundary
 
 No PR merged, no draft converted to ready, no release/tag published, no production deployment, no production Supabase mutation, no secret modification and no public signup activation occurred.
+
+
+## Follow-up hardening executed after the initial audit
+
+### SIGNAL
+- Added finite/range validation to `constrainFmDeviation`; invalid carrier, deviation, sample-rate or margin values now return a safe zero bound instead of allowing NaN propagation.
+- Added tests for NaN, Infinity, zero sample rate and invalid margins.
+- Latest SIGNAL PR head: `64f307652e2b4d7e4e11ece4c44cf58aa1eb73c4`.
+- Latest CI run 52011908763: **SUCCESS**.
+
+### NEURAL
+- Added a 16-layer limit, 1024-neuron per-layer limit and 100,000-parameter browser safety ceiling.
+- Dataset validation now rejects more than 50,000 samples and non-finite input/target values.
+- Added regression tests for NaN/Infinity data, excessive layer widths/depth and excessive parameter count.
+- Latest NEURAL PR head: `ea97a5bd6fb10925183a6ae765b04556679eb7a9`.
+- Latest CI run 52011957858: **SUCCESS**.
+
+### PromptBench Lite
+- Added the Phase 5 audit report to the existing PR branch.
+- Latest CI run 52011877171 and Verify v0.7 run 52011877113 and Ecosystem Verification run 52011877112: **SUCCESS**.
+
+These changes remain unmerged and confined to existing feature branches.
