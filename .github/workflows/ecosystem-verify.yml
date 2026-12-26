@@ -5,7 +5,10 @@ on:
     paths:
       - 'src/evalUtils.js'
       - 'scripts/ecosystem_verify.mjs'
+      - 'scripts/ecosystem-lock.json'
       - '.github/workflows/ecosystem-verify.yml'
+  schedule:
+    - cron: '0 6 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -13,7 +16,7 @@ permissions:
 
 jobs:
   verify:
-    name: Cross-product verification (NEURAL, SIGNAL, Integration)
+    name: Cross-product immutable verification (NEURAL, SIGNAL, Integration)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,21 +25,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: adilshaiikk/prompt-bench
+          ref: 981c11e35b1623d82d3d9fe9d9eeb43431f1d80e
           path: prompt-bench
       - uses: actions/checkout@v4
         with:
           repository: adilshaiikk/neural-viz
-          ref: feat/p0-p1-audit-upgrades
+          ref: e67fc0975a09ae255892d781adde1b9ad747d0ef
           path: neural-viz
       - uses: actions/checkout@v4
         with:
           repository: adilshaiikk/signal-rf
-          ref: feat/p0-p1-audit-upgrades
+          ref: 2e231ebf75838056dddb651e8d72c7c5625f1f9b
           path: signal-rf
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: Run ecosystem verification suite
+      - name: Run immutable ecosystem verification suite
         run: node promptbench-lite/scripts/ecosystem_verify.mjs --out=ecosystem-verify-results.json
       - uses: actions/upload-artifact@v4
         if: always()

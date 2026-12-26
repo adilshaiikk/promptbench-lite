@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -8,9 +9,32 @@ const require = createRequire(import.meta.url);
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const liteRoot = path.resolve(scriptDir, "..");
 const workspaceRoot = path.resolve(liteRoot, "..");
+const lockPath = path.join(scriptDir, "ecosystem-lock.json");
 
 const outArg = process.argv.find((a) => a.startsWith("--out="));
 const outPath = outArg ? outArg.slice("--out=".length) : null;
+
+function getGitHead(repoDir) {
+  try {
+    return execFileSync("git", ["-C", repoDir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  } catch {
+    return null;
+  }
+}
+
+const lock = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+const mainCommit = getGitHead(liteRoot);
+const observedCommits = {};
+
+for (const [name, meta] of Object.entries(lock.dependencies || {})) {
+  const dir = path.join(workspaceRoot, name);
+  const head = fs.existsSync(dir) ? getGitHead(dir) : null;
+  observedCommits[name] = {
+    expected: meta.commit,
+    actual: head,
+    matched: head === meta.commit
+  };
+}
 
 async function runCheck(name, fn) {
   const start = performance.now();
@@ -38,12 +62,21 @@ async function runCheck(name, fn) {
 
 const results = [];
 
+// 0. Immutable lock verification
+results.push(await runCheck("lock-pins", async () => {
+  const mismatches = Object.entries(observedCommits)
+    .filter(([, v]) => !v.matched)
+    .map(([k, v]) => `${k}: expected ${v.expected}, got ${v.actual ?? "MISSING"}`);
+  assert.equal(mismatches.length, 0, `Dependency SHA mismatch: ${mismatches.join("; ")}`);
+  return { verified: Object.keys(observedCommits).length };
+}));
+
 // 1. PromptBench -> PromptBench Lite v1 contract
 results.push(await runCheck("integration", async () => {
   const pbPath = path.join(workspaceRoot, "prompt-bench", "app.js");
-  const evalUtilsUrl = pathToFileURL(path.join(liteRoot, "src", "evalUtils.js")).href;
+  assert.ok(fs.existsSync(pbPath), `Missing ${pbPath}`);
   const pb = require(pbPath);
-  const lite = await import(evalUtilsUrl);
+  const lite = await import(pathToFileURL(path.join(liteRoot, "src", "evalUtils.js")).href);
 
   const res = pb.buildPromptBenchLitePayload({
     varsInput: '{"name":"World"}',
@@ -70,6 +103,7 @@ results.push(await runCheck("integration", async () => {
 // 2. NEURAL mathematical verification
 results.push(await runCheck("neural", async () => {
   const nePath = path.join(workspaceRoot, "neural-viz", "neural-engine.js");
+  assert.ok(fs.existsSync(nePath), `Missing ${nePath}`);
   const NE = require(nePath);
   const xor = NE.getDataset("xor", 42).samples;
   assert.equal(xor.length, 4);
@@ -91,6 +125,7 @@ results.push(await runCheck("neural", async () => {
 // 3. SIGNAL DSP verification
 results.push(await runCheck("signal", async () => {
   const dspPath = path.join(workspaceRoot, "signal-rf", "dsp-engine.js");
+  assert.ok(fs.existsSync(dspPath), `Missing ${dspPath}`);
   const DSP = require(dspPath);
   const N = 1024;
   const re = new Float64Array(N);
@@ -121,6 +156,11 @@ results.push(await runCheck("signal", async () => {
 
 const passed = results.filter((r) => r.status === "PASS").length;
 const summary = {
+  timestamp: new Date().toISOString(),
+  nodeVersion: process.version,
+  platform: `${process.platform}-${process.arch}`,
+  mainCommit,
+  dependencies: observedCommits,
   total: results.length,
   passed,
   failed: results.length - passed,

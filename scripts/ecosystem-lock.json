@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-27",
+  "dependencies": {
+    "prompt-bench": {
+      "repository": "adilshaiikk/prompt-bench",
+      "url": "https://github.com/adilshaiikk/prompt-bench.git",
+      "ref": "feat/phase4-production-readiness (PR #7)",
+      "commit": "981c11e35b1623d82d3d9fe9d9eeb43431f1d80e",
+      "reason": "Verified Phase 4B HEAD with 43/43 passing tests and green CI."
+    },
+    "neural-viz": {
+      "repository": "adilshaiikk/neural-viz",
+      "url": "https://github.com/adilshaiikk/neural-viz.git",
+      "ref": "feat/p0-p1-audit-upgrades (PR #1 DRAFT)",
+      "commit": "e67fc0975a09ae255892d781adde1b9ad747d0ef",
+      "reason": "Verified HEAD with 13/13 passing tests and green CI."
+    },
+    "signal-rf": {
+      "repository": "adilshaiikk/signal-rf",
+      "url": "https://github.com/adilshaiikk/signal-rf.git",
+      "ref": "feat/p0-p1-audit-upgrades (PR #1 DRAFT)",
+      "commit": "2e231ebf75838056dddb651e8d72c7c5625f1f9b",
+      "reason": "Verified HEAD with 11/11 passing tests and green CI."
+    }
+  }
+}
