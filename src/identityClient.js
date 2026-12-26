@@ -524,10 +524,12 @@ export function createIdentityClient(options = {}) {
 
   async function getProfile(uid) {
     const rows = await authedRequest(`/rest/v1/profiles?id=eq.${encodeURIComponent(uid)}&select=*`);
-    return Array.isArray(rows) ? rows[0] || null : null;
+    const row = Array.isArray(rows) ? rows[0] || null : null;
+    return row ? { ...row, avatar_url: row.avatar_path || row.avatar_url || null } : null;
   }
 
   async function upsertProfile(uid, profile) {
+    const avatarPath = profile.avatar_path ?? profile.avatar_url ?? null;
     const rows = await authedRequest('/rest/v1/profiles?on_conflict=id', {
       method: 'POST',
       headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
@@ -536,11 +538,12 @@ export function createIdentityClient(options = {}) {
         username: profile.username ?? null,
         display_name: profile.display_name ?? null,
         bio: profile.bio ?? null,
-        avatar_url: profile.avatar_url ?? null,
+        avatar_path: avatarPath,
         updated_at: new Date().toISOString()
       }
     });
-    return Array.isArray(rows) ? rows[0] || null : rows;
+    const row = Array.isArray(rows) ? rows[0] || null : rows;
+    return row ? { ...row, avatar_url: row.avatar_path || row.avatar_url || null } : null;
   }
 
   async function getPreferences(uid) {
@@ -637,38 +640,48 @@ export function createIdentityClient(options = {}) {
 
     const [cases, runs] = await Promise.all([
       authedRequest(
-        `/rest/v1/pb_lite_test_cases?workspace_id=eq.${encodeURIComponent(ws.id)}&order=sort_order.asc&select=*`
+        `/rest/v1/pb_lite_test_cases?workspace_id=eq.${encodeURIComponent(ws.id)}&order=created_at.asc&select=*`
       ),
       authedRequest(
-        `/rest/v1/pb_lite_evaluation_runs?workspace_id=eq.${encodeURIComponent(ws.id)}&order=date.desc&limit=50&select=*`
+        `/rest/v1/pb_lite_evaluation_runs?workspace_id=eq.${encodeURIComponent(ws.id)}&order=created_at.desc&limit=50&select=*`
       )
     ]);
 
     return {
       workspaceId: ws.id,
-      project: ws.project || ws.name || 'Cloud workspace',
-      outputs: ws.outputs && typeof ws.outputs === 'object' ? ws.outputs : {},
-      cases: (Array.isArray(cases) ? cases : []).map(c => ({
-        id: c.case_id || c.id,
-        prompt: c.prompt || '',
-        required: Array.isArray(c.required) ? c.required : [],
-        forbidden: Array.isArray(c.forbidden) ? c.forbidden : [],
-        regex: Array.isArray(c.regex) ? c.regex : [],
-        forbiddenRegex: Array.isArray(c.forbidden_regex) ? c.forbidden_regex : [],
-        minChars: Number(c.min_chars || 0),
-        maxChars: Number(c.max_chars || 0),
-        tag: c.tag || 'General'
-      })),
-      runs: (Array.isArray(runs) ? runs : []).map(r => ({
-        id: r.run_id || r.id,
-        name: r.name || 'Evaluation run',
-        date: r.date,
-        avg: Number(r.avg || 0),
-        passed: Number(r.passed || 0),
-        failed: Number(r.failed || 0),
-        total: Number(r.total || 0),
-        results: Array.isArray(r.results) ? r.results : []
-      }))
+      project: ws.name || 'Cloud workspace',
+      outputs: {},
+      cases: (Array.isArray(cases) ? cases : []).map(c => {
+        const checks = c.checks_json && typeof c.checks_json === 'object' ? c.checks_json : {};
+        const tags = Array.isArray(c.tags_json) ? c.tags_json : [];
+        return {
+          id: c.case_key || c.id,
+          prompt: c.prompt || '',
+          rawPrompt: c.raw_prompt || undefined,
+          messages: c.messages_json || undefined,
+          variables: c.variables_json || undefined,
+          required: Array.isArray(checks.required) ? checks.required : [],
+          forbidden: Array.isArray(checks.forbidden) ? checks.forbidden : [],
+          regex: Array.isArray(checks.regex) ? checks.regex : [],
+          forbiddenRegex: Array.isArray(checks.forbiddenRegex) ? checks.forbiddenRegex : [],
+          minChars: Number(checks.minChars || 0),
+          maxChars: Number(checks.maxChars || 0),
+          tag: tags[0] || 'General'
+        };
+      }),
+      runs: (Array.isArray(runs) ? runs : []).map(r => {
+        const summary = r.summary_json && typeof r.summary_json === 'object' ? r.summary_json : {};
+        return {
+          id: r.id,
+          name: r.run_name || 'Evaluation run',
+          date: summary.date || r.created_at,
+          avg: Number(summary.avg || 0),
+          passed: Number(summary.passed || 0),
+          failed: Number(summary.failed || 0),
+          total: Number(summary.total || 0),
+          results: Array.isArray(r.results_json) ? r.results_json : []
+        };
+      })
     };
   }
 
@@ -685,8 +698,6 @@ export function createIdentityClient(options = {}) {
         ...(existingId ? { id: existingId } : {}),
         user_id: uid,
         name: workspace.project || 'My first evaluation',
-        project: workspace.project || 'My first evaluation',
-        outputs: workspace.outputs || {},
         updated_at: new Date().toISOString()
       }
     });
@@ -703,19 +714,23 @@ export function createIdentityClient(options = {}) {
     if (Array.isArray(workspace.cases) && workspace.cases.length > 0) {
       await authedRequest('/rest/v1/pb_lite_test_cases', {
         method: 'POST',
-        body: workspace.cases.map((c, index) => ({
+        body: workspace.cases.map(c => ({
           workspace_id: workspaceId,
           user_id: uid,
-          case_id: c.id,
+          case_key: c.id,
           prompt: c.prompt,
-          required: c.required || [],
-          forbidden: c.forbidden || [],
-          regex: c.regex || [],
-          forbidden_regex: c.forbiddenRegex || [],
-          min_chars: Number(c.minChars || 0),
-          max_chars: Number(c.maxChars || 0),
-          tag: c.tag || 'General',
-          sort_order: index
+          raw_prompt: c.rawPrompt || null,
+          messages_json: c.messages || null,
+          variables_json: c.variables || null,
+          checks_json: {
+            required: c.required || [],
+            forbidden: c.forbidden || [],
+            regex: c.regex || [],
+            forbiddenRegex: c.forbiddenRegex || [],
+            minChars: Number(c.minChars || 0),
+            maxChars: Number(c.maxChars || 0)
+          },
+          tags_json: [c.tag || 'General']
         }))
       });
     }
@@ -730,14 +745,15 @@ export function createIdentityClient(options = {}) {
         body: workspace.runs.slice(0, 50).map(r => ({
           workspace_id: workspaceId,
           user_id: uid,
-          run_id: String(r.id),
-          name: r.name || 'Evaluation run',
-          date: r.date,
-          avg: Number(r.avg || 0),
-          passed: Number(r.passed || 0),
-          failed: Number(r.failed || 0),
-          total: Number(r.total || 0),
-          results: Array.isArray(r.results) ? r.results : []
+          run_name: r.name || 'Evaluation run',
+          summary_json: {
+            avg: Number(r.avg || 0),
+            passed: Number(r.passed || 0),
+            failed: Number(r.failed || 0),
+            total: Number(r.total || 0),
+            date: r.date
+          },
+          results_json: Array.isArray(r.results) ? r.results : []
         }))
       });
     }
