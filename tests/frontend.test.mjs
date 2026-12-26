@@ -12,6 +12,13 @@ import {
   scoreCase,
   validateRegexPatterns
 } from '../src/evalUtils.js';
+import {
+  computeWorkspaceFingerprint,
+  createIdentityClient,
+  generatePkcePair,
+  getIdentityConfig,
+  validateAvatarBytes
+} from '../src/identityClient.js';
 
 test('scoreCase returns score 0 when output is missing or whitespace', () => {
   const res = scoreCase({ id: 'c1', required: ['hello'], forbidden: [], regex: [], forbiddenRegex: [] }, '   ');
@@ -192,4 +199,188 @@ test('App.jsx and styles.css implement error notices, nav accessibility, multi-r
   assert.match(appSource, /aria-expanded=\{showLocalInfo\}/);
   assert.match(appSource, /addEventListener\('mousedown',onPointerDown\)/);
   assert.match(appSource, /localInfoBtnRef\.current\?\.focus\(\)/);
+});
+
+function createMemoryStorage(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem: k => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => { map.set(k, String(v)); },
+    removeItem: k => { map.delete(k); },
+    dump: () => Object.fromEntries(map.entries())
+  };
+}
+
+test('getIdentityConfig falls back gracefully when unconfigured and reads env/window config', () => {
+  assert.deepEqual(getIdentityConfig({}, {}), { url: '', anonKey: '', configured: false });
+  assert.deepEqual(
+    getIdentityConfig({ VITE_SUPABASE_URL: 'https://demo.supabase.co/', VITE_SUPABASE_ANON_KEY: 'anon-123' }, {}),
+    { url: 'https://demo.supabase.co', anonKey: 'anon-123', configured: true }
+  );
+  assert.deepEqual(
+    getIdentityConfig({}, { supabaseUrl: 'https://win.supabase.co/', supabaseAnonKey: 'win-key' }),
+    { url: 'https://win.supabase.co', anonKey: 'win-key', configured: true }
+  );
+});
+
+test('PKCE verifier/challenge and ?code= exchange use S256 and grant_type=pkce', async () => {
+  const pair = await generatePkcePair();
+  assert.equal(pair.method, 'S256');
+  assert.ok(pair.codeVerifier.length >= 43);
+  assert.ok(pair.codeChallenge.length >= 43);
+  assert.notEqual(pair.codeVerifier, pair.codeChallenge);
+
+  const sessionStorage = createMemoryStorage();
+  const localStorage = createMemoryStorage();
+  const calls = [];
+  const client = createIdentityClient({
+    config: { url: 'https://demo.supabase.co', anonKey: 'anon-key', configured: true },
+    sessionStorage,
+    localStorage,
+    fetch: async (url, init) => {
+      calls.push({ url, init });
+      return new Response(
+        JSON.stringify({
+          access_token: 'tok-pkce',
+          refresh_token: 'ref-pkce',
+          expires_in: 3600,
+          user: { id: 'u1', email: 'a@b.com' }
+        }),
+        { status: 200 }
+      );
+    }
+  });
+
+  const authUrl = await client.startOAuthPkce('github', { redirectTo: 'https://app.example/cb' });
+  assert.match(authUrl, /code_challenge_method=S256/);
+  assert.ok(sessionStorage.getItem('pb-identity-pkce-verifier'));
+
+  const cbRes = await client.handlePkceCallback('https://app.example/cb?code=auth-code-123&state=xyz');
+  assert.equal(cbRes.handled, true);
+  assert.equal(cbRes.session.access_token, 'tok-pkce');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://demo.supabase.co/auth/v1/token?grant_type=pkce');
+  const sentBody = JSON.parse(calls[0].init.body);
+  assert.equal(sentBody.auth_code, 'auth-code-123');
+  assert.ok(sentBody.code_verifier);
+});
+
+test('sessionStorage is default and localStorage is opt-in, and signOut supports local/global scopes', async () => {
+  const sessionStorage = createMemoryStorage();
+  const localStorage = createMemoryStorage();
+  const logoutUrls = [];
+  const client = createIdentityClient({
+    config: { url: 'https://demo.supabase.co', anonKey: 'anon-key', configured: true },
+    sessionStorage,
+    localStorage,
+    fetch: async (url) => {
+      if (url.includes('/auth/v1/logout')) {
+        logoutUrls.push(url);
+        return new Response(null, { status: 204 });
+      }
+      return new Response(
+        JSON.stringify({ access_token: 'tok-1', refresh_token: 'ref-1', expires_in: 3600, user: { id: 'u1' } }),
+        { status: 200 }
+      );
+    }
+  });
+
+  await client.signInWithPassword({ email: 'u@example.com', password: 'secret', rememberMe: false });
+  assert.ok(sessionStorage.getItem('pb-identity-session'));
+  assert.equal(localStorage.getItem('pb-identity-session'), null);
+  await client.signOut('local');
+  assert.equal(logoutUrls[0], 'https://demo.supabase.co/auth/v1/logout?scope=local');
+  assert.equal(sessionStorage.getItem('pb-identity-session'), null);
+
+  await client.signInWithPassword({ email: 'u@example.com', password: 'secret', rememberMe: true });
+  assert.ok(localStorage.getItem('pb-identity-session'));
+  assert.equal(sessionStorage.getItem('pb-identity-session'), null);
+  await client.signOut('global');
+  assert.equal(logoutUrls[1], 'https://demo.supabase.co/auth/v1/logout?scope=global');
+  assert.equal(localStorage.getItem('pb-identity-session'), null);
+});
+
+test('validateAvatarBytes accepts PNG/JPEG/WebP magic bytes and rejects SVG, fake MIME, and >2 MiB', () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+  assert.deepEqual(validateAvatarBytes(png, 'image/png'), { valid: true, ext: 'png', mime: 'image/png' });
+
+  const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00]);
+  assert.deepEqual(validateAvatarBytes(jpg, 'image/jpeg'), { valid: true, ext: 'jpg', mime: 'image/jpeg' });
+
+  const webp = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50]);
+  assert.deepEqual(validateAvatarBytes(webp, 'image/webp'), { valid: true, ext: 'webp', mime: 'image/webp' });
+
+  const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+  assert.throws(() => validateAvatarBytes(svg, 'image/png'), /SVG avatars are not allowed/);
+  assert.throws(() => validateAvatarBytes(png, 'image/svg+xml'), /SVG avatars are not allowed/);
+
+  const fakePng = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]); // GIF89a
+  assert.throws(() => validateAvatarBytes(fakePng, 'image/png'), /Unsupported avatar format/);
+
+  const oversized = new Uint8Array(2 * 1024 * 1024 + 1);
+  oversized.set(png);
+  assert.throws(() => validateAvatarBytes(oversized, 'image/png'), /2 MiB/);
+});
+
+test('migrateLocalBatch sends idempotent fingerprint and preserves pb-workspace on error', async () => {
+  const workspace = { project: 'Demo', cases: [{ id: 'c1', prompt: 'Hi' }], outputs: { c1: 'Hello' }, runs: [] };
+  const fp1 = await computeWorkspaceFingerprint(workspace);
+  const fp2 = await computeWorkspaceFingerprint(workspace);
+  assert.equal(fp1, fp2);
+
+  const localStorage = createMemoryStorage({ 'pb-workspace': JSON.stringify(workspace) });
+  const sessionStorage = createMemoryStorage({
+    'pb-identity-session': JSON.stringify({
+      access_token: 'tok',
+      refresh_token: 'ref',
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: 'u1' }
+    })
+  });
+
+  let shouldFail = true;
+  let rpcPayload = null;
+  const client = createIdentityClient({
+    config: { url: 'https://demo.supabase.co', anonKey: 'anon-key', configured: true },
+    sessionStorage,
+    localStorage,
+    fetch: async (url, init) => {
+      if (url.endsWith('/rest/v1/rpc/migrate_local_batch')) {
+        rpcPayload = JSON.parse(init.body);
+        if (shouldFail) {
+          return new Response(JSON.stringify({ message: 'RPC temporary failure' }), { status: 500 });
+        }
+        return new Response(JSON.stringify({ status: 'ok', migrated: true }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    }
+  });
+
+  await assert.rejects(() => client.migrateLocalBatch(workspace), /RPC temporary failure/);
+  assert.equal(client.getLastMigratedFingerprint(), null);
+  assert.ok(localStorage.getItem('pb-workspace'));
+
+  shouldFail = false;
+  const res = await client.migrateLocalBatch(workspace);
+  assert.equal(res.fingerprint, fp1);
+  assert.equal(rpcPayload.p_product, 'promptbench-lite');
+  assert.equal(rpcPayload.p_fingerprint, fp1);
+  assert.equal(client.getLastMigratedFingerprint(), fp1);
+  assert.ok(localStorage.getItem('pb-workspace'));
+});
+
+test('index.html CSP and App.jsx Account modal meet security and accessibility requirements', () => {
+  const htmlSource = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const appSource = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+
+  assert.match(htmlSource, /http-equiv="Content-Security-Policy"/);
+  assert.match(htmlSource, /script-src 'self'/);
+  assert.match(htmlSource, /https:\/\/\*\.supabase\.co/);
+  assert.match(htmlSource, /https:\/\/text\.pollinations\.ai/);
+
+  assert.match(appSource, /aria-labelledby="account-modal-title"/);
+  assert.match(appSource, /id="account-modal-title"/);
+  assert.match(appSource, /Keep me signed in on this device/);
+  assert.match(appSource, /pb_lite_workspaces|saveCloudWorkspace/);
+  assert.match(appSource, /localStorage\[&quot;pb-workspace&quot;\]/);
 });
