@@ -31,19 +31,19 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: adilshaiikk/prompt-bench
-          ref: 981c11e35b1623d82d3d9fe9d9eeb43431f1d80e
+          ref: 943c7be4186836fdf470f4687157572719e1021d
           path: prompt-bench
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: adilshaiikk/neural-viz
-          ref: e67fc0975a09ae255892d781adde1b9ad747d0ef
+          ref: ea97a5bd6fb10925183a6ae765b04556679eb7a9
           path: neural-viz
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: adilshaiikk/signal-rf
-          ref: 2e231ebf75838056dddb651e8d72c7c5625f1f9b
+          ref: 64f307652e2b4d7e4e11ece4c44cf58aa1eb73c4
           path: signal-rf
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
