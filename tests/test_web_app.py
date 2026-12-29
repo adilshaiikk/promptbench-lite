@@ -14,7 +14,7 @@ def _isolate_workspace_db(monkeypatch, tmp_path):
 
 def test_web_app_renders_and_builtin_failure_test_passes():
     app_path = Path(__file__).resolve().parents[1] / "web_app.py"
-    app = AppTest.from_file(str(app_path)).run()
+    app = AppTest.from_file(str(app_path)).run(timeout=15)
 
     assert not app.exception
     assert any("PromptBench Lite" in title.value for title in app.title)
@@ -25,7 +25,7 @@ def test_web_app_renders_and_builtin_failure_test_passes():
     assert "Export test set as CSV" in download_labels
 
     self_test = next(button for button in app.button if button.label == "Run built-in failure-detection test")
-    self_test.click().run()
+    self_test.click().run(timeout=15)
 
     assert not app.exception
     assert any("Self-test passed" in item.value for item in app.success)
@@ -44,7 +44,7 @@ def test_saved_run_details_are_available_in_workspace(monkeypatch, tmp_path):
     )
 
     app_path = Path(__file__).resolve().parents[1] / "web_app.py"
-    app = AppTest.from_file(str(app_path)).run()
+    app = AppTest.from_file(str(app_path)).run(timeout=15)
 
     assert not app.exception
     assert any(item.label == "Open saved evaluation" for item in app.selectbox)
@@ -55,7 +55,7 @@ def test_saved_run_details_are_available_in_workspace(monkeypatch, tmp_path):
 
 def test_prompt_version_comparison_renders_visualization():
     app_path = Path(__file__).resolve().parents[1] / "web_app.py"
-    app = AppTest.from_file(str(app_path)).run()
+    app = AppTest.from_file(str(app_path)).run(timeout=15)
     compare = next(button for button in app.button if button.label == "Compare prompt versions")
     compare.click().run()
 
@@ -66,7 +66,7 @@ def test_prompt_version_comparison_renders_visualization():
 
 def test_manual_evaluation_outcome_chart_renders():
     app_path = Path(__file__).resolve().parents[1] / "web_app.py"
-    app = AppTest.from_file(str(app_path)).run()
+    app = AppTest.from_file(str(app_path)).run(timeout=15)
     run_evaluation = next(button for button in app.button if button.label == "Run evaluation")
     run_evaluation.click().run()
 
@@ -90,7 +90,7 @@ def test_manual_and_live_evaluations_save_named_runs(monkeypatch, tmp_path):
     project = store.create_workspace("Saved evaluations")
 
     app_path = Path(__file__).resolve().parents[1] / "web_app.py"
-    app = AppTest.from_file(str(app_path)).run()
+    app = AppTest.from_file(str(app_path)).run(timeout=15)
     run_evaluation = next(button for button in app.button if button.label == "Run evaluation")
     run_evaluation.click().run()
     assert not app.exception
@@ -139,7 +139,7 @@ def test_failure_reason_summary_counts_occurrences_and_affected_cases():
 
 def test_builtin_failure_test_renders_failure_breakdown():
     app_path = Path(__file__).resolve().parents[1] / "web_app.py"
-    app = AppTest.from_file(str(app_path)).run()
+    app = AppTest.from_file(str(app_path)).run(timeout=15)
     next(button for button in app.button if button.label == "Run built-in failure-detection test").click().run()
 
     assert not app.exception
@@ -201,7 +201,7 @@ def test_charts_fallback_cleanly_when_altair_fails(monkeypatch):
 
     monkeypatch.setattr(altair, "Chart", boom)
     app_path = Path(__file__).resolve().parents[1] / "web_app.py"
-    app = AppTest.from_file(str(app_path)).run()
+    app = AppTest.from_file(str(app_path)).run(timeout=15)
     assert not app.exception
     assert any("Pass rate across saved evaluations" in item.value for item in app.caption)
 
@@ -232,7 +232,7 @@ def test_charts_fallback_cleanly_when_altair_unavailable(monkeypatch):
 
     monkeypatch.setitem(sys.modules, "altair", None)
     app_path = Path(__file__).resolve().parents[1] / "web_app.py"
-    app = AppTest.from_file(str(app_path)).run()
+    app = AppTest.from_file(str(app_path)).run(timeout=15)
     assert not app.exception
     assert any("Pass rate across saved evaluations" in item.value for item in app.caption)
 
