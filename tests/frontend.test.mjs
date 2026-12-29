@@ -446,3 +446,339 @@ test('Phase 3 identity hardening: resendConfirmation 429, updateEmail, deleteAva
   assert.match(appSource, /Export my data/);
   assert.match(appSource, /Delete account/);
 });
+
+test('Phase 4 regression: expired session triggers refresh, retry on 401, or clears session when unrefreshable', async () => {
+  const pastExp = Math.floor(Date.now() / 1000) - 120;
+  const futureExp = Math.floor(Date.now() / 1000) + 3600;
+  const workspace = { project: 'Keep me', cases: [{ id: 'c1', prompt: 'Hello' }], outputs: {}, runs: [] };
+
+  // Case A: Expired session with valid refresh_token refreshes proactively
+  {
+    const sessionStorage = createMemoryStorage({
+      'pb-identity-session': JSON.stringify({
+        access_token: 'old-tok',
+        refresh_token: 'valid-ref',
+        expires_at: pastExp,
+        user: { id: 'u-exp', email: 'exp@example.com' }
+      })
+    });
+    const localStorage = createMemoryStorage({ 'pb-workspace': JSON.stringify(workspace) });
+    const calls = [];
+    const client = createIdentityClient({
+      config: { url: 'https://demo.supabase.co', anonKey: 'anon-key', configured: true },
+      sessionStorage,
+      localStorage,
+      fetch: async (url, init) => {
+        calls.push({ url, auth: init?.headers?.Authorization });
+        if (url.includes('/auth/v1/token?grant_type=refresh_token')) {
+          return new Response(
+            JSON.stringify({ access_token: 'new-tok', refresh_token: 'new-ref', expires_in: 3600, user: { id: 'u-exp' } }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify([{ id: 'u-exp', username: 'refreshed' }]), { status: 200 });
+      }
+    });
+
+    const profile = await client.getProfile('u-exp');
+    assert.equal(profile.username, 'refreshed');
+    assert.equal(calls.length, 2);
+    assert.match(calls[0].url, /grant_type=refresh_token/);
+    assert.equal(calls[1].auth, 'Bearer new-tok');
+    assert.equal(client.getSession().access_token, 'new-tok');
+    assert.ok(localStorage.getItem('pb-workspace'));
+  }
+
+  // Case B: Expired session without refresh_token clears session and rejects with expired:true
+  {
+    const sessionStorage = createMemoryStorage({
+      'pb-identity-session': JSON.stringify({
+        access_token: 'stale-tok',
+        refresh_token: '',
+        expires_at: pastExp,
+        user: { id: 'u-noref' }
+      })
+    });
+    const localStorage = createMemoryStorage({ 'pb-workspace': JSON.stringify(workspace) });
+    let fetchCount = 0;
+    const client = createIdentityClient({
+      config: { url: 'https://demo.supabase.co', anonKey: 'anon-key', configured: true },
+      sessionStorage,
+      localStorage,
+      fetch: async () => { fetchCount += 1; return new Response('{}', { status: 200 }); }
+    });
+
+    const restored = await client.restoreSession();
+    assert.deepEqual(restored, { session: null, expired: true });
+    assert.equal(fetchCount, 0);
+    assert.equal(client.getSession(), null);
+    assert.ok(localStorage.getItem('pb-workspace'));
+  }
+
+  // Case C: Server 401 on non-expired token refreshes once and retries original request
+  {
+    const sessionStorage = createMemoryStorage({
+      'pb-identity-session': JSON.stringify({
+        access_token: 'revoked-tok',
+        refresh_token: 'ref-401',
+        expires_at: futureExp,
+        user: { id: 'u-401' }
+      })
+    });
+    const localStorage = createMemoryStorage({ 'pb-workspace': JSON.stringify(workspace) });
+    let profileCalls = 0;
+    const client = createIdentityClient({
+      config: { url: 'https://demo.supabase.co', anonKey: 'anon-key', configured: true },
+      sessionStorage,
+      localStorage,
+      fetch: async (url) => {
+        if (url.includes('/rest/v1/profiles')) {
+          profileCalls += 1;
+          if (profileCalls === 1) {
+            return new Response(JSON.stringify({ message: 'JWT expired' }), { status: 401 });
+          }
+          return new Response(JSON.stringify([{ id: 'u-401', username: 'retried' }]), { status: 200 });
+        }
+        if (url.includes('/auth/v1/token?grant_type=refresh_token')) {
+          return new Response(
+            JSON.stringify({ access_token: 'fresh-tok', refresh_token: 'fresh-ref', expires_in: 3600, user: { id: 'u-401' } }),
+            { status: 200 }
+          );
+        }
+        return new Response('{}', { status: 200 });
+      }
+    });
+
+    const profile = await client.getProfile('u-401');
+    assert.equal(profile.username, 'retried');
+    assert.equal(profileCalls, 2);
+    assert.ok(localStorage.getItem('pb-workspace'));
+  }
+});
+
+test('Phase 4 regression: refresh failure clears cloud session, deduplicates concurrent calls, and preserves local workspace', async () => {
+  const workspace = { project: 'Local Safe', cases: [], outputs: {}, runs: [] };
+  const pastExp = Math.floor(Date.now() / 1000) - 10;
+
+  for (const mode of ['http-400', 'invalid-payload', 'network-error']) {
+    const sessionStorage = createMemoryStorage({
+      'pb-identity-session': JSON.stringify({
+        access_token: 'old',
+        refresh_token: 'bad-ref',
+        expires_at: pastExp,
+        user: { id: 'u-rf' }
+      })
+    });
+    const localStorage = createMemoryStorage({ 'pb-workspace': JSON.stringify(workspace) });
+    let refreshHits = 0;
+
+    const client = createIdentityClient({
+      config: { url: 'https://demo.supabase.co', anonKey: 'anon-key', configured: true },
+      sessionStorage,
+      localStorage,
+      fetch: async () => {
+        refreshHits += 1;
+        await new Promise(r => setTimeout(r, 10));
+        if (mode === 'http-400') {
+          return new Response(JSON.stringify({ error_description: 'Invalid Refresh Token' }), { status: 400 });
+        }
+        if (mode === 'invalid-payload') {
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        throw new TypeError('Failed to fetch');
+      }
+    });
+
+    const [r1, r2] = await Promise.all([client.refreshSession(), client.refreshSession()]);
+    assert.equal(refreshHits, 1);
+    assert.deepEqual(r1, { session: null, expired: true });
+    assert.deepEqual(r2, { session: null, expired: true });
+    assert.equal(client.getSession(), null);
+    assert.ok(localStorage.getItem('pb-workspace'));
+
+    await assert.rejects(
+      () => client.getProfile('u-rf'),
+      err => err.expired === false && err.status === 401 && /Not signed in/.test(err.message)
+    );
+
+    // Calling authedRequest directly while an expired session is still stored surfaces expired:true
+    sessionStorage.setItem('pb-identity-session', JSON.stringify({
+      access_token: 'old',
+      refresh_token: 'bad-ref',
+      expires_at: pastExp,
+      user: { id: 'u-rf' }
+    }));
+    await assert.rejects(
+      () => client.getProfile('u-rf'),
+      err => err.expired === true && err.status === 401 && /Session expired/.test(err.message)
+    );
+    assert.equal(client.getSession(), null);
+  }
+});
+
+test('Phase 4 regression: signUp, resetPasswordForEmail, and resendConfirmation normalize HTTP 429 rate limits', async () => {
+  const client = createIdentityClient({
+    config: { url: 'https://demo.supabase.co', anonKey: 'anon-key', configured: true },
+    sessionStorage: createMemoryStorage(),
+    localStorage: createMemoryStorage(),
+    fetch: async () => new Response(JSON.stringify({ msg: 'email rate limit exceeded' }), { status: 429 })
+  });
+
+  await assert.rejects(
+    () => client.signUp({ email: 'a@example.com', password: 'password123' }),
+    err => err.status === 429 && err.retryable === true && /rate limit/i.test(err.message)
+  );
+  await assert.rejects(
+    () => client.resetPasswordForEmail('a@example.com'),
+    err => err.status === 429 && err.retryable === true && /rate limit/i.test(err.message)
+  );
+  await assert.rejects(
+    () => client.resendConfirmation('a@example.com'),
+    err => err.status === 429 && err.retryable === true && /rate limit/i.test(err.message)
+  );
+});
+
+test('Phase 4 regression: network failure preserves local workspace and signOut still clears session', async () => {
+  const workspace = { project: 'Offline Safe', cases: [{ id: 'c1', prompt: 'p' }], outputs: {}, runs: [] };
+  const sessionStorage = createMemoryStorage({
+    'pb-identity-session': JSON.stringify({
+      access_token: 'tok-net',
+      refresh_token: 'ref-net',
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: 'u-net' }
+    })
+  });
+  const localStorage = createMemoryStorage({ 'pb-workspace': JSON.stringify(workspace) });
+
+  const client = createIdentityClient({
+    config: { url: 'https://demo.supabase.co', anonKey: 'anon-key', configured: true },
+    sessionStorage,
+    localStorage,
+    fetch: async () => { throw new TypeError('Failed to fetch'); }
+  });
+
+  await assert.rejects(() => client.getProfile('u-net'), /Failed to fetch/);
+  await assert.rejects(() => client.migrateLocalBatch(workspace), /Failed to fetch/);
+  assert.equal(client.getLastMigratedFingerprint(), null);
+  assert.ok(localStorage.getItem('pb-workspace'));
+
+  await assert.rejects(() => client.signOut('local'), /Failed to fetch/);
+  assert.equal(client.getSession(), null);
+  assert.ok(localStorage.getItem('pb-workspace'));
+});
+
+test('Phase 4 regression: Supabase unavailable (502/503/504) surfaces status errors without data loss', async () => {
+  const workspace = { project: 'Cloud Down', cases: [{ id: 'c1', prompt: 'p' }], outputs: {}, runs: [] };
+  const sessionStorage = createMemoryStorage({
+    'pb-identity-session': JSON.stringify({
+      access_token: 'tok-503',
+      refresh_token: 'ref-503',
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: 'u-503' }
+    })
+  });
+  const localStorage = createMemoryStorage({ 'pb-workspace': JSON.stringify(workspace) });
+
+  for (const status of [502, 503, 504]) {
+    const client = createIdentityClient({
+      config: { url: 'https://demo.supabase.co', anonKey: 'anon-key', configured: true },
+      sessionStorage,
+      localStorage,
+      fetch: async () => new Response('', { status })
+    });
+
+    await assert.rejects(
+      () => client.loadCloudWorkspace('u-503'),
+      err => err.status === status && err.message.includes(`(${status})`)
+    );
+    await assert.rejects(
+      () => client.saveCloudWorkspace('u-503', workspace),
+      err => err.status === status
+    );
+    assert.ok(localStorage.getItem('pb-workspace'));
+    assert.equal(client.getLastMigratedFingerprint(), null);
+  }
+});
+
+test('Phase 4 regression: local-only mode makes zero Supabase network calls', async () => {
+  let fetchCalls = 0;
+  const sessionStorage = createMemoryStorage();
+  const localStorage = createMemoryStorage({
+    'pb-workspace': JSON.stringify({ project: 'Local Only', cases: [], outputs: {}, runs: [] })
+  });
+  const client = createIdentityClient({
+    config: { url: '', anonKey: '', configured: false },
+    sessionStorage,
+    localStorage,
+    fetch: async () => { fetchCalls += 1; throw new Error('Should never fetch in local-only mode'); }
+  });
+
+  assert.equal(client.isConfigured(), false);
+  assert.deepEqual(await client.restoreSession(), { session: null, expired: false });
+  assert.deepEqual(await client.signOut('local'), { scope: 'local' });
+  await assert.rejects(() => client.startOAuthPkce('github'), /not configured/i);
+  await assert.rejects(() => client.signInWithPassword({ email: 'a@b.com', password: 'pw' }), /not configured/i);
+  assert.equal(fetchCalls, 0);
+  assert.ok(localStorage.getItem('pb-workspace'));
+
+  const appSource = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  assert.match(appSource, /if\(!identityConfigured\)return;/);
+  assert.match(appSource, /Running in local-only mode with browser storage/);
+});
+
+test('Phase 4 regression: account export and delete error handling keep local workspace intact', async () => {
+  const workspace = { project: 'Export/Delete', cases: [{ id: 'c1', prompt: 'p' }], outputs: {}, runs: [] };
+
+  // Unauthenticated deleteAccount throws cleanly
+  {
+    const client = createIdentityClient({
+      config: { url: 'https://demo.supabase.co', anonKey: 'anon-key', configured: true },
+      sessionStorage: createMemoryStorage(),
+      localStorage: createMemoryStorage({ 'pb-workspace': JSON.stringify(workspace) }),
+      fetch: async () => new Response('{}', { status: 200 })
+    });
+    await assert.rejects(() => client.deleteAccount(), /Authentication required/);
+  }
+
+  // Edge function failure keeps session and local workspace intact for retry
+  {
+    const sessionStorage = createMemoryStorage({
+      'pb-identity-session': JSON.stringify({
+        access_token: 'tok-del',
+        refresh_token: 'ref-del',
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        user: { id: 'u-del', email: 'del@example.com' }
+      })
+    });
+    const localStorage = createMemoryStorage({ 'pb-workspace': JSON.stringify(workspace) });
+    const client = createIdentityClient({
+      config: { url: 'https://demo.supabase.co', anonKey: 'anon-key', configured: true },
+      sessionStorage,
+      localStorage,
+      fetch: async (url) => {
+        if (url.includes('/storage/v1/object/list/avatars')) {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (url.includes('/rest/v1/profiles')) {
+          return new Response('[]', { status: 200 });
+        }
+        if (url.includes('/functions/v1/delete-account')) {
+          return new Response(JSON.stringify({ message: 'Edge function unavailable' }), { status: 503 });
+        }
+        return new Response('{}', { status: 200 });
+      }
+    });
+
+    await assert.rejects(
+      () => client.deleteAccount(),
+      err => err.status === 503 && /Edge function unavailable/.test(err.message)
+    );
+    assert.ok(client.getSession());
+    assert.ok(localStorage.getItem('pb-workspace'));
+  }
+
+  const appSource = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  assert.match(appSource, /const handleExportAccountData=\(\)=>\{\s*setAccountError\(''\);setAccountSuccess\(''\);\s*try\{/);
+  assert.match(appSource, /Account data export failed\. Please try again\./);
+  assert.match(appSource, /Account deletion failed\. You can retry\./);
+});
